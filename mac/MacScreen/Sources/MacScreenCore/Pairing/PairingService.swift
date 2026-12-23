@@ -128,6 +128,7 @@ public final class PairingService {
     public var token: String { store.token }
 
     public func connectionInfo(host: String, port: UInt16) -> ConnectionInfo {
-        ConnectionInfo(host: host, port: port, token: token, name: serverName)
+        ConnectionInfo(host: host, port: port, token: token, name: serverName,
+                       pairKey: store.pairKey)
     }
 }

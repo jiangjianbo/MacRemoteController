@@ -45,6 +45,55 @@ public enum HelloCipher {
         }
     }
 
+    /// 确定性加密（直接加密给定 JSON 字符串；三端互操作测试向量基准——
+    /// dict 序列化的 key 顺序三端不同，跨端比对必须以同一字符串为输入）。
+    public static func sealJSONString(_ json: String, pairKey: String,
+                                      nonceHex: String) -> [String: Any]? {
+        let chars = Array(nonceHex.lowercased())
+        guard chars.count == 24 else { return nil }
+        var nonce = [UInt8](repeating: 0, count: 12)
+        for i in 0..<12 {
+            guard let hi = hexDigit(chars[i * 2]), let lo = hexDigit(chars[i * 2 + 1]) else {
+                return nil
+            }
+            nonce[i] = (hi << 4) | lo
+        }
+        guard let key = keyData(pairKey),
+              let box = try? AES.GCM.seal(Data(json.utf8), using: SymmetricKey(data: key),
+                                          nonce: AES.GCM.Nonce(data: Data(nonce))) else { return nil }
+        var envelope: [String: Any] = [
+            "enc": envelopeVersion,
+            "data": box.combined!.base64EncodedString(),
+        ]
+        envelope["op"] = "hello"
+        return envelope
+    }
+
+    /// 确定性加密（指定 24 hex nonce；仅供跨实现互操作测试向量，生产路径用 seal）。
+    public static func sealWithNonce(_ payload: [String: Any], pairKey: String,
+                                     nonceHex: String) -> [String: Any]? {
+        guard let key = keyData(pairKey),
+              JSONSerialization.isValidJSONObject(payload),
+              let json = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        let chars = Array(nonceHex.lowercased())
+        guard chars.count == 24 else { return nil }
+        var nonce = [UInt8](repeating: 0, count: 12)
+        for i in 0..<12 {
+            guard let hi = hexDigit(chars[i * 2]), let lo = hexDigit(chars[i * 2 + 1]) else {
+                return nil
+            }
+            nonce[i] = (hi << 4) | lo
+        }
+        guard let box = try? AES.GCM.seal(json, using: SymmetricKey(data: key),
+                                          nonce: AES.GCM.Nonce(data: Data(nonce))) else { return nil }
+        var envelope: [String: Any] = [
+            "enc": envelopeVersion,
+            "data": box.combined!.base64EncodedString(),
+        ]
+        envelope["op"] = (payload["op"] as? String) ?? "hello"
+        return envelope
+    }
+
     /// 是否为加密信封。
     public static func isEnvelope(_ dict: [String: Any]) -> Bool {
         dict["enc"] as? String == envelopeVersion && dict["data"] is String

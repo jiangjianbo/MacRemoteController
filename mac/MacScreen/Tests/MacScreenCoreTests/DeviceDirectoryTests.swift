@@ -101,4 +101,22 @@ final class DeviceDirectoryTests: XCTestCase {
         XCTAssertEqual(devices[0].lastToken, "tok-legacy", "老数据 lastToken 回退为 token")
         XCTAssertEqual(devices[0].tokenIssuedAt, devices[0].firstSeen, "生效时间回退为首次配对时间")
     }
+
+    /// T44 三端互操作向量（CryptoKit 参考实现生成；Android/iOS 同断言）。
+    func testCrossImplementationVector() {
+        let json = #"{"op":"hello","token":"x","deviceId":"d1"}"#
+        let key = String(repeating: "a", count: 64)
+        let nonce = String(repeating: "0", count: 24)
+        let combined = "AAAAAAAAAAAAAAAAyo9qRI6HDUt27imRwUtkzKojyH2e/lvkXb175LpkGXqhWwolSwiX+qFQoj9IP9brzZ+UQ498HTiLvQ=="
+
+        // 解密方向：能解开向量密文
+        let envelope: [String: Any] = ["op": "hello", "enc": "v1", "data": combined]
+        let inner = HelloCipher.open(envelope, pairKey: key)
+        XCTAssertEqual(inner?["token"] as? String, "x")
+        XCTAssertEqual(inner?["deviceId"] as? String, "d1")
+
+        // 加密方向：同字符串同 nonce 输出一致
+        let sealed = HelloCipher.sealJSONString(String(json), pairKey: key, nonceHex: nonce)!
+        XCTAssertEqual(sealed["data"] as? String, combined)
+    }
 }

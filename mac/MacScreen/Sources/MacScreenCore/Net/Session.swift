@@ -229,14 +229,23 @@ public final class Session {
                     // T44：握手强制加密信封（无 pairKey 无法握手；旧明文协议已移除）。
                     // 后续控制消息不含敏感字段，保持明文 JSON。
                     if self.state == .awaitingHello {
-                        guard let raw = (try? JSONSerialization.jsonObject(with: frame.payload)) as? [String: Any],
-                              HelloCipher.isEnvelope(raw),
-                              let inner = HelloCipher.open(raw, pairKey: self.tokenStore.pairKey),
+                        // T44：分步判定并记录原因（真机排查：非信封 = 旧客户端/未扫码；
+                        // 解密失败 = 密钥不匹配 = 手机端保存的 k 与本机不一致，须重新扫码）
+                        let raw = (try? JSONSerialization.jsonObject(with: frame.payload)) as? [String: Any]
+                        guard let raw = raw, HelloCipher.isEnvelope(raw) else {
+                            Log.i("握手被拒：收到未加密的明文 hello（旧版客户端？）：\(self.connection.peerAddress)")
+                            self.sendEvent(ServerEvent.error(code: "auth",
+                                                             message: "握手需加密信封，请升级手机端并扫码配对",
+                                                             id: nil))
+                            self.close(afterDelay: 0.3)
+                            continue
+                        }
+                        guard let inner = HelloCipher.open(raw, pairKey: self.tokenStore.pairKey),
                               let innerData = try? JSONSerialization.data(withJSONObject: inner),
                               let req = Request.parse(innerData) else {
-                            Log.i("握手非加密信封或解密失败：\(self.connection.peerAddress)")
+                            Log.i("握手被拒：加密信封解密失败（配对密钥不匹配，请重新扫码）：\(self.connection.peerAddress)")
                             self.sendEvent(ServerEvent.error(code: "auth",
-                                                             message: "握手需加密信封，请扫码配对获取密钥",
+                                                             message: "配对密钥不匹配，请在 Mac 菜单栏重新扫码配对",
                                                              id: nil))
                             self.close(afterDelay: 0.3)
                             continue

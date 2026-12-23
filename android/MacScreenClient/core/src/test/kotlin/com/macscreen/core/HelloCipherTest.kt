@@ -56,4 +56,23 @@ class HelloCipherTest {
         val noKey = PairingUri.parse("macscreen://connect?host=h&port=1&token=t")!!
         assertEquals("", noKey.pairKey)
     }
+
+    @Test
+    fun crossImplementationVector() {
+        // CryptoKit 参考实现生成（Mac/iOS 同断言）；key=64'a'，nonce=12 字节 0
+        val json = "{\"op\":\"hello\",\"token\":\"x\",\"deviceId\":\"d1\"}"
+        val key = "a".repeat(64)
+        val nonce = "0".repeat(24)
+        val combined = "AAAAAAAAAAAAAAAAyo9qRI6HDUt27imRwUtkzKojyH2e/lvkXb175LpkGXqhWwolSwiX+qFQoj9IP9brzZ+UQ498HTiLvQ=="
+
+        // 解密方向：能解开向量密文
+        val envelope = JSONObject().put("op", "hello").put("enc", "v1").put("data", combined)
+        val inner = HelloCipher.open(envelope, key)!!
+        assertEquals("x", inner.optString("token"))
+        assertEquals("d1", inner.optString("deviceId"))
+
+        // 加密方向：同字符串同 nonce 输出一致
+        val sealed = HelloCipher.sealJSONString(json, key, nonce)!!
+        assertEquals(combined, sealed.optString("data"))
+    }
 }

@@ -37,6 +37,54 @@ object HelloCipher {
         } catch (_: Exception) { null }
     }
 
+    /** 确定性加密（直接加密给定 JSON 字符串；三端互操作测试向量基准）。 */
+    fun sealJSONString(json: String, pairKeyHex: String, nonceHex: String): JSONObject? {
+        val key = keyFrom(pairKeyHex) ?: return null
+        if (nonceHex.length != 24) return null
+        return try {
+            val nonce = ByteArray(NONCE_LEN)
+            for (i in 0 until NONCE_LEN) {
+                val hi = Character.digit(nonceHex[i * 2], 16)
+                val lo = Character.digit(nonceHex[i * 2 + 1], 16)
+                if (hi < 0 || lo < 0) return null
+                nonce[i] = ((hi shl 4) or lo).toByte()
+            }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce))
+            val ct = cipher.doFinal(json.toByteArray(Charsets.UTF_8))
+            val out = ByteArray(NONCE_LEN + ct.size)
+            nonce.copyInto(out); ct.copyInto(out, NONCE_LEN)
+            JSONObject()
+                .put("op", "hello")
+                .put("enc", VERSION)
+                .put("data", java.util.Base64.getEncoder().encodeToString(out))
+        } catch (_: Exception) { null }
+    }
+
+    /** 确定性加密（指定 24 hex nonce；仅供跨实现互操作测试向量，生产路径用 seal）。 */
+    fun sealWithNonce(payload: JSONObject, pairKeyHex: String, nonceHex: String): JSONObject? {
+        val key = keyFrom(pairKeyHex) ?: return null
+        if (nonceHex.length != 24) return null
+        return try {
+            val nonce = ByteArray(NONCE_LEN)
+            for (i in 0 until NONCE_LEN) {
+                val hi = Character.digit(nonceHex[i * 2], 16)
+                val lo = Character.digit(nonceHex[i * 2 + 1], 16)
+                if (hi < 0 || lo < 0) return null
+                nonce[i] = ((hi shl 4) or lo).toByte()
+            }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce))
+            val ct = cipher.doFinal(payload.toString().toByteArray(Charsets.UTF_8))
+            val out = ByteArray(NONCE_LEN + ct.size)
+            nonce.copyInto(out); ct.copyInto(out, NONCE_LEN)
+            JSONObject()
+                .put("op", payload.optString("op", "hello"))
+                .put("enc", VERSION)
+                .put("data", java.util.Base64.getEncoder().encodeToString(out))
+        } catch (_: Exception) { null }
+    }
+
     /** 解密：信封 → 内层 payload；版本/格式/密钥/标签任一不符返回 null。 */
     fun open(envelope: JSONObject, pairKeyHex: String): JSONObject? {
         val key = keyFrom(pairKeyHex) ?: return null

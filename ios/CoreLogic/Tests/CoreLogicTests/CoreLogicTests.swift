@@ -403,4 +403,20 @@ final class VoiceCodecTests: XCTestCase {
         let noKey = PairingUri.parse("macscreen://connect?host=h&port=9700&token=t")!
         XCTAssertEqual(noKey.pairKey, "", "异常 QR 无密钥 → 上层应拒绝连接")
     }
+
+    /// T44 三端互操作向量（CryptoKit 参考实现生成；Mac/Android 同断言）。
+    func testCrossImplementationVector() {
+        let json = #"{"op":"hello","token":"x","deviceId":"d1"}"#
+        let key = String(repeating: "a", count: 64)
+        let nonce = String(repeating: "0", count: 24)
+        let combined = "AAAAAAAAAAAAAAAAyo9qRI6HDUt27imRwUtkzKojyH2e/lvkXb175LpkGXqhWwolSwiX+qFQoj9IP9brzZ+UQ498HTiLvQ=="
+
+        let envelope: [String: Any] = ["op": "hello", "enc": "v1", "data": combined]
+        let inner = HelloCipher.open(envelope, pairKey: key)
+        XCTAssertEqual(inner?["token"] as? String, "x")
+        XCTAssertEqual(inner?["deviceId"] as? String, "d1")
+
+        let sealed = HelloCipher.sealJSONString(String(json), pairKey: key, nonceHex: nonce)!
+        XCTAssertEqual(sealed["data"] as? String, combined)
+    }
 }

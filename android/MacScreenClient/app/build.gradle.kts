@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1-t44"   // T44 加密握手；手机 设置→应用 可核对此版本号
     }
 
     compileOptions {

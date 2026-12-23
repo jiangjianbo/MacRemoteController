@@ -7,12 +7,12 @@ import Foundation
 /// - token：该设备专用访问令牌（32 hex）；删除记录 = 撤销令牌，设备须重新扫码
 /// - lastToken：上次令牌（直连双要素之一：手机必须同时上报 deviceId 与令牌，
 ///   两者都与目录记录匹配才可能直连，单纯一个手机 id 无论信任与否都不能直连）
-/// - tokenIssuedAt：上次令牌生效时间（重新扫码/直连成功后续期）
+/// - tokenIssuedAt：上次令牌生效时间（重新扫码/直连成功后续期；有效期 8 小时）
 /// - trusted：信任标记（参与鉴权：非信任设备的令牌过期后直连被拒，须重新扫码
 ///   恢复信任；受信任设备的令牌过期不影响直连）
 public struct PairedDevice: Codable, Equatable {
     /// 专用令牌有效期（非信任设备的直连窗口）。
-    public static let tokenTTL: TimeInterval = 30 * 24 * 3600
+    public static let tokenTTL: TimeInterval = 8 * 3600
 
     public var id: String
     public var name: String

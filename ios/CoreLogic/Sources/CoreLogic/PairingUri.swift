@@ -10,9 +10,13 @@ public enum PairingUri {
         public let port: Int
         public let token: String
         public let name: String
+        /// T44 握手加密密钥（64 hex，QR 带外下发）。
+        public let pairKey: String
 
-        public init(host: String, port: Int, token: String, name: String) {
-            self.host = host; self.port = port; self.token = token; self.name = name
+        public init(host: String, port: Int, token: String, name: String,
+                    pairKey: String = "") {
+            self.host = host; self.port = port; self.token = token
+            self.name = name; self.pairKey = pairKey
         }
     }
 
@@ -28,7 +32,8 @@ public enum PairingUri {
         guard let host = fields["host"], !host.isEmpty,
               let portStr = fields["port"], let port = Int(portStr), port > 0,
               let token = fields["token"], !token.isEmpty else { return nil }
-        return Info(host: host, port: port, token: token, name: fields["name"] ?? "Mac")
+        return Info(host: host, port: port, token: token,
+                    name: fields["name"] ?? "Mac", pairKey: fields["k"] ?? "")
     }
 
     /// 百分号解码；`+` 按表单语义解为空格（与 Android URLDecoder 一致）。

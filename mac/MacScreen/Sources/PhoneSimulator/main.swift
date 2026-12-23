@@ -26,11 +26,33 @@ final class Simulator {
     var failures: [String] = []
     var stepsPassed = 0
 
-    init(host: String, port: UInt16) {
+    let pairKey: String
+
+    init(host: String, port: UInt16, pairKey: String = "") {
         let nw = NWConnection(host: NWEndpoint.Host(host),
                               port: NWEndpoint.Port(rawValue: port)!,
                               using: .tcp)
         self.connection = NWConnectionAdapter(nw, queue: queue)
+        self.pairKey = pairKey
+    }
+
+    /// T44：hello 一律封加密信封；pairKey 缺失视为配置错误直接失败。
+    func sendEncryptedHello(_ inner: [String: Any]) {
+        guard !pairKey.isEmpty else {
+            check("具备握手密钥(pairKey)", false, detail: "缺少 pairKey，无法加密握手")
+            finish()
+        }
+        guard let envelope = HelloCipher.seal(inner, pairKey: pairKey) else {
+            check("加密 hello 构造", false)
+            finish()
+        }
+        send(envelope)
+    }
+
+    /// T44：hello-ack 一律为信封，解密取内层；解密失败视为失败。
+    func waitForAck(timeout: TimeInterval) -> [String: Any]? {
+        guard let outer = waitFor(op: "hello-ack", timeout: timeout) else { return nil }
+        return HelloCipher.open(outer, pairKey: pairKey)
     }
 
     func start() {
@@ -143,6 +165,7 @@ struct SimArgs {
     var badToken = false
     var scenario = "full"
     var frameWait = 5
+    var pairKey = ""   // T44：握手加密密钥（agent-info.json 下发）
 
     static func parse(_ args: [String]) -> SimArgs {
         var result = SimArgs()
@@ -161,6 +184,7 @@ struct SimArgs {
                     if let hosts = obj["hosts"] as? [String], let first = hosts.first { result.host = first }
                     if let port = obj["port"] as? Int { result.port = UInt16(clamping: port) }
                     if let token = obj["token"] as? String { result.token = token }
+                    if let pk = obj["pairKey"] as? String { result.pairKey = pk }
                 }
             default:
                 break
@@ -173,7 +197,7 @@ struct SimArgs {
 // MARK: - 主流程
 
 let args = SimArgs.parse(Array(CommandLine.arguments.dropFirst()))
-let sim = Simulator(host: args.host, port: args.port)
+let sim = Simulator(host: args.host, port: args.port, pairKey: args.pairKey)
 print("连接 \(args.host):\(args.port)（scenario=\(args.scenario)，badToken=\(args.badToken)）")
 sim.start()
 guard sim.waitReady(timeout: 5) else {
@@ -183,8 +207,9 @@ guard sim.waitReady(timeout: 5) else {
 
 if args.badToken {
     // 反向用例：错误 token 必须被拒绝（error 事件或断开），不得收到 hello-ack
-    sim.send(["op": "hello", "token": "wrong-token-\(Int.random(in: 1000...9999))", "id": 1])
-    let ack = sim.waitFor(op: "hello-ack", timeout: 3)
+    sim.sendEncryptedHello(["op": "hello",
+                            "token": "wrong-token-\(Int.random(in: 1000...9999))", "id": 1])
+    let ack = sim.waitForAck(timeout: 3)
     let error = sim.waitFor(op: "error", timeout: 3)
     let closed = sim.waitForClose(timeout: 4)
     sim.check("错误 token 被拒绝(无 hello-ack)", ack == nil)
@@ -195,9 +220,9 @@ if args.badToken {
 // T43 配对→免扫码重连场景（独立于 full 流程）
 if args.scenario == "pair-reconnect" {
     // 第一次连接：全局令牌配对（带 deviceId）→ Mac 签发专用令牌
-    sim.send(["op": "hello", "token": args.token, "deviceName": "PhoneSimulator",
-              "deviceId": "sim-device-001", "model": "PhoneSimulator", "id": 1])
-    let ack1 = sim.waitFor(op: "hello-ack", timeout: 5)
+    sim.sendEncryptedHello(["op": "hello", "token": args.token, "deviceName": "PhoneSimulator",
+                            "deviceId": "sim-device-001", "model": "PhoneSimulator", "id": 1])
+    let ack1 = sim.waitForAck(timeout: 5)
     let issued = ack1?["deviceToken"] as? String ?? ""
     sim.check("配对成功且签发专用令牌",
               (ack1?["ok"] as? Bool) == true && !issued.isEmpty,
@@ -206,15 +231,15 @@ if args.scenario == "pair-reconnect" {
     _ = sim.waitForClose(timeout: 4)
 
     // 第二次连接：专用令牌直连（不带全局 token）→ 免扫码
-    let sim2 = Simulator(host: args.host, port: args.port)
+    let sim2 = Simulator(host: args.host, port: args.port, pairKey: args.pairKey)
     sim2.start()
     guard sim2.waitReady(timeout: 5) else {
         print("FAIL：直连连接超时")
         exit(1)
     }
-    sim2.send(["op": "hello", "deviceToken": issued, "deviceId": "sim-device-001",
-               "deviceName": "PhoneSimulator", "model": "PhoneSimulator", "id": 2])
-    let ack2 = sim2.waitFor(op: "hello-ack", timeout: 5)
+    sim2.sendEncryptedHello(["op": "hello", "deviceToken": issued, "deviceId": "sim-device-001",
+                             "deviceName": "PhoneSimulator", "model": "PhoneSimulator", "id": 2])
+    let ack2 = sim2.waitForAck(timeout: 5)
     sim2.check("专用令牌免扫码直连成功", (ack2?["ok"] as? Bool) == true,
                detail: "\(String(describing: ack2))")
     sim2.finish()
@@ -226,8 +251,8 @@ guard !args.token.isEmpty else {
 }
 
 // 1. hello 握手
-sim.send(["op": "hello", "token": args.token, "deviceName": "PhoneSimulator", "id": 1])
-let ack = sim.waitFor(op: "hello-ack", timeout: 5)
+sim.sendEncryptedHello(["op": "hello", "token": args.token, "deviceName": "PhoneSimulator", "id": 1])
+let ack = sim.waitForAck(timeout: 5)
 sim.check("hello-ack 收到且 ok", (ack?["ok"] as? Bool) == true,
           detail: "\(String(describing: ack))")
 _ = sim.waitFor(op: "screen-info", timeout: 3) // 握手附带的 screen-info（不必断言内容）

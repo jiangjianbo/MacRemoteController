@@ -179,9 +179,11 @@ object Requests {
 
 /** macscreen://connect 二维码内容解析。 */
 object PairingUri {
-    data class Info(val host: String, val port: Int, val token: String, val name: String)
+    data class Info(val host: String, val port: Int, val token: String, val name: String,
+                    /** T44 握手加密密钥（64 hex，QR 带外下发）。 */
+                    val pairKey: String = "")
 
-    /** 解析 macscreen://connect?host=..&port=..&token=..&name=..；非法返回 null。 */
+    /** 解析 macscreen://connect?host=..&port=..&token=..&name=..&k=..；非法返回 null。 */
     fun parse(content: String): Info? {
         if (!content.startsWith("macscreen://connect?")) return null
         val query = content.substringAfter("?")
@@ -196,6 +198,6 @@ object PairingUri {
         val host = params["host"] ?: return null
         val port = params["port"]?.toIntOrNull() ?: return null
         val token = params["token"] ?: return null
-        return Info(host, port, token, params["name"] ?: "Mac")
+        return Info(host, port, token, params["name"] ?: "Mac", params["k"] ?: "")
     }
 }

@@ -128,6 +128,7 @@ struct ConnectView: View {
         settings.host = info.host
         settings.port = info.port
         settings.token = info.token
+        settings.pairKey = info.pairKey   // T44：QR 带外下发握手密钥
         session.connect(host: info.host, port: info.port, token: info.token)
     }
 }

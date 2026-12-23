@@ -10,6 +10,8 @@ final class AppSettings: ObservableObject {
     @Published var host: String { didSet { d.set(host, forKey: "host") } }
     @Published var port: Int { didSet { d.set(port, forKey: "port") } }
     @Published var token: String { didSet { d.set(token, forKey: "token") } }
+    /// 握手加密密钥（T44：QR 带外下发；无密钥无法连接）
+    @Published var pairKey: String { didSet { d.set(pairKey, forKey: "pairKey") } }
     @Published var deviceName: String { didSet { d.set(deviceName, forKey: "deviceName") } }
     /// "local" | "cloud"
     @Published var voiceEngine: String { didSet { d.set(voiceEngine, forKey: "voiceEngine") } }
@@ -25,6 +27,7 @@ final class AppSettings: ObservableObject {
         host = d.string(forKey: "host") ?? ""
         port = d.object(forKey: "port") as? Int ?? 9700
         token = d.string(forKey: "token") ?? ""
+        pairKey = d.string(forKey: "pairKey") ?? ""
         deviceName = d.string(forKey: "deviceName") ?? UIDeviceNameProvider.name
         voiceEngine = d.string(forKey: "voiceEngine") ?? "local"
         cloudUrl = d.string(forKey: "cloudUrl") ?? ""

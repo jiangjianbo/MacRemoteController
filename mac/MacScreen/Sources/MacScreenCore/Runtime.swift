@@ -193,7 +193,8 @@ public final class AgentRuntime {
     public func connectionInfo() -> ConnectionInfo {
         let host = lanHosts.first ?? "127.0.0.1"
         return ConnectionInfo(host: host, port: settings.port,
-                              token: tokenStore.token, name: hostName)
+                              token: tokenStore.token, name: hostName,
+                              pairKey: tokenStore.pairKey)
     }
 
     /// 写连接信息 JSON（供脚本与 PhoneSimulator / 用户查看）。
@@ -203,6 +204,7 @@ public final class AgentRuntime {
             "pid": ProcessInfo.processInfo.processIdentifier,
             "port": Int(settings.port),
             "token": tokenStore.token,
+            "pairKey": tokenStore.pairKey,
             "name": hostName,
             "hosts": lanHosts,
             "mockCapture": config.mockCapture,

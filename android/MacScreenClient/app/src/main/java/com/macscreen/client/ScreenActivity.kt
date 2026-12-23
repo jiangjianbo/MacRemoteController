@@ -494,7 +494,8 @@ class ScreenActivity : Activity() {
                     app.settings.deviceName, listener,
                     deviceId = app.settings.deviceId,
                     deviceToken = saved?.deviceToken,
-                    model = android.os.Build.MODEL)
+                    model = android.os.Build.MODEL,
+                    pairKey = app.settings.pairKey.ifEmpty { null })
                 // 配对成功后持久化专用令牌与电脑记录（下次免扫码）。
                 // 老 Mac 端 ack 无 deviceToken：保留已有记录的令牌，仅刷新时间。
                 val newToken = ack.deviceToken

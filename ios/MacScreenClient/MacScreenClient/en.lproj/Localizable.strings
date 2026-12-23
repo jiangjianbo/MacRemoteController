@@ -12,6 +12,7 @@
 
 /* Connect page */
 "section_discovered" = "Discovered on LAN";
+"err_need_pair_key" = "Missing pairing key — please scan the QR code on your Mac to pair first.";
 "section_my_macs" = "My computers";
 "my_macs_empty" = "No computers yet — pair once via QR, then reconnect without scanning.";
 "section_manual" = "Manual connect";

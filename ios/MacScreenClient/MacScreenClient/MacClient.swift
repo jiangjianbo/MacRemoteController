@@ -49,6 +49,7 @@ final class MacClient {
     func connect(host: String, port: UInt16, token: String, deviceName: String,
                  timeout: TimeInterval = 5,
                  deviceId: String? = nil, deviceToken: String? = nil, model: String? = nil,
+                 pairKey: String = "",
                  completion: @escaping (Result<HelloAck, Error>) -> Void) {
         close(reason: nil, notify: false)
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
@@ -87,21 +88,32 @@ final class MacClient {
             guard let self = self else { return }
             switch state {
             case .ready:
-                // 连接即发 hello（必须在读循环前；Mac 端 5s 未收到 hello 会断开）
-                self.sendOnQueue(Requests.hello(token: token, deviceName: deviceName,
-                                                deviceId: deviceId, deviceToken: deviceToken,
-                                                model: model))
+                // 连接即发 hello（必须在读循环前；Mac 端 5s 未收到 hello 会断开）。
+                // T44：hello 一律加密信封（无 pairKey 直接失败——密钥只能来自扫码配对）。
+                let inner = Requests.hello(token: token, deviceName: deviceName,
+                                           deviceId: deviceId, deviceToken: deviceToken,
+                                           model: model)
+                guard let envelope = HelloCipher.seal(inner, pairKey: pairKey) else {
+                    finish(.failure(ConnectError.refused("配对密钥无效（应为 64 位 hex），请重新扫码")))
+                    return
+                }
+                self.sendOnQueue(envelope)
                 self.receiveLoop(onHandshakeEvent: { dict in
                     // 握手阶段事件过滤（queue 上回调）
                     guard !handshakeFinished() else { return false }   // false = 交给常规回调
                     let op = dict["op"] as? String ?? ""
                     if op == "hello-ack" {
-                        let ack = HelloAck(ok: dict["ok"] as? Bool ?? false,
-                                           protocolVersion: dict["protocol"] as? Int ?? 1,
-                                           serverName: dict["serverName"] as? String ?? "Mac",
-                                           mock: dict["mock"] as? Bool ?? false,
-                                           deviceToken: dict["deviceToken"] as? String,
-                                           macModel: dict["macModel"] as? String)
+                        // T44：hello-ack 为加密信封，解密取内层
+                        guard let inner = HelloCipher.open(dict, pairKey: pairKey) else {
+                            finish(.failure(ConnectError.refused("hello-ack 解密失败，配对密钥可能已轮换，请重新扫码")))
+                            return true
+                        }
+                        let ack = HelloAck(ok: inner["ok"] as? Bool ?? false,
+                                           protocolVersion: inner["protocol"] as? Int ?? 1,
+                                           serverName: inner["serverName"] as? String ?? "Mac",
+                                           mock: inner["mock"] as? Bool ?? false,
+                                           deviceToken: inner["deviceToken"] as? String,
+                                           macModel: inner["macModel"] as? String)
                         if ack.ok {
                             finish(.success(ack))
                         } else {

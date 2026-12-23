@@ -78,6 +78,11 @@ final class SessionModel: ObservableObject {
             statusLine = NSLocalizedString("err_missing_pairing", comment: "")
             return
         }
+        // T44：握手强制加密，无配对密钥（未扫码）一律拒绝
+        guard !settings.pairKey.isEmpty else {
+            statusLine = NSLocalizedString("err_need_pair_key", comment: "")
+            return
+        }
         if host != nil || port != nil || token != nil {
             // 显式参数（含自动连接）记住为默认
             settings.host = h; settings.port = p; settings.token = t
@@ -89,7 +94,8 @@ final class SessionModel: ObservableObject {
         client.connect(host: h, port: UInt16(clamping: p), token: t,
                        deviceName: settings.deviceName,
                        deviceId: deviceId, deviceToken: saved?.deviceToken,
-                       model: UIDevice.current.model) { [weak self] result in
+                       model: UIDevice.current.model,
+                       pairKey: settings.pairKey) { [weak self] result in
             guard let self = self else { return }
             self.connecting = false
             switch result {

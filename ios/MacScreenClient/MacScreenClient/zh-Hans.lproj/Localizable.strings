@@ -12,6 +12,7 @@
 
 /* Connect page */
 "section_discovered" = "局域网内发现";
+"err_need_pair_key" = "缺少配对密钥——请先扫码 Mac 上的二维码完成配对。";
 "section_my_macs" = "我的电脑";
 "my_macs_empty" = "还没有记录——扫码配对一次，之后免扫码直接重连。";
 "section_manual" = "手动连接";

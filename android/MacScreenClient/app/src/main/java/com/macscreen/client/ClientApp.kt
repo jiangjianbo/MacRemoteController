@@ -79,6 +79,11 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getString("deviceToken", "") ?: ""
         set(v) { prefs.edit().putString("deviceToken", v).apply() }
 
+    /** 握手加密密钥（T44：QR 带外下发；无密钥无法连接）。 */
+    var pairKey: String
+        get() = prefs.getString("pairKey", "") ?: ""
+        set(v) { prefs.edit().putString("pairKey", v).apply() }
+
     /** 已连接电脑列表（T43）：读取（JSON → 列表）。 */
     fun savedMacs(): List<SavedMac> =
         SavedMac.listFromJson(prefs.getString("savedMacs", "") ?: "")

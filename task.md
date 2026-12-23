@@ -162,6 +162,15 @@
       Android/iOS 新增「我的电脑」列表（点按直连/删除），deviceId 用安装级稳定 UUID。
       信任语义（收尾修正）：配对即信任；受信任设备可用专用令牌免扫码直连，菜单栏关闭
       信任后直连被拒（重新扫码恢复信任）；信任标记参与鉴权，不再是纯展示。
-      单测覆盖四场景：①新设备登记（字段+信任状态）②历史记录（lastSeen/lastHost 刷新、
-      firstSeen 保留）③受信任免扫码直连 ④非信任登记设备直连被拒→重扫码恢复（含变异
-      验证：删除信任校验该测试即失败）。
+      信任语义（最终版，直连授权流）：电脑端为每台手机保存上次令牌（lastToken）与生效
+      时间（tokenIssuedAt）；直连 = 双要素（deviceId + 上次令牌成对匹配，单纯 id 无论
+      信任与否都不能直连）；非信任 + 有效令牌直连通过，令牌过期后直连拒绝，重新扫码
+      恢复信任并续期；受信任设备令牌过期不影响直连（信任 = 过期豁免）；直连成功自动续期。
+      单测 testDirectConnectAuthorizationFlow 覆盖全流程六段，两处变异验证均被拦截。
+- [x] T44 传输加密：①专用令牌 TTL 改 8 小时；②deviceId/token 握手加密——配对密钥
+      随二维码下发（macscreen://connect?...&k=<64hex>，QR 为带外信道，密钥不走网络），
+      hello / hello-ack 一律 AES-256-GCM 封信封（{"op","enc":"v1","data":base64(12B nonce
+      ||密文||16B tag)}，内层为原 JSON；按用户要求不保留明文回退——无密钥无法握手，
+      解密失败明文 error + 断开）；手机端无 pairKey 拒绝连接（提示重新扫码）；
+      三端 HelloCipher（CryptoKit / javax.crypto，同格式）+ 单测；PhoneSimulator 全加密
+      握手，e2e 跨实现互操作 PASS；变异验证：ack 明文回退被测试拦截。

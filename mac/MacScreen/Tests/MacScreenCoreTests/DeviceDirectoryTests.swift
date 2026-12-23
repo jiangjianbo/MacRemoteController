@@ -69,15 +69,15 @@ final class DeviceDirectoryTests: XCTestCase {
         }
         let now = Date()
         let d = PairedDevice(id: "d1", name: "n", token: "tok", firstSeen: now, lastSeen: now)
-        XCTAssertFalse(d.tokenExpired(now: now.addingTimeInterval(29 * 86400)), "TTL 内未过期")
-        XCTAssertTrue(d.tokenExpired(now: now.addingTimeInterval(31 * 86400)), "TTL 外过期")
+        XCTAssertFalse(d.tokenExpired(now: now.addingTimeInterval(7 * 3600)), "TTL(8h) 内未过期")
+        XCTAssertTrue(d.tokenExpired(now: now.addingTimeInterval(9 * 3600)), "TTL(8h) 外过期")
         XCTAssertEqual(d.tokenExpired(now: now), false, "签发时刻未过期")
 
         let dirs: [DeviceDirectory] = [InMemoryDeviceDirectory(),
                                        UserDefaultsDeviceDirectory(defaults: makeFreshDefaults())]
         for dir in dirs {
             dir.registerOrUpdate(id: "d2", name: "n", model: "", platform: "", host: "h")
-            let stale = dir.renewToken(id: "d2", at: now.addingTimeInterval(-31 * 86400))
+            let stale = dir.renewToken(id: "d2", at: now.addingTimeInterval(-9 * 3600))
             XCTAssertEqual(stale?.lastToken, stale?.token, "续期保存上次令牌")
             XCTAssertTrue(stale!.tokenExpired(now: now), "拨回历史时间应过期")
 

@@ -1,5 +1,6 @@
 package com.macscreen.core
 
+import org.json.JSONObject
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import kotlin.test.*
@@ -86,6 +87,11 @@ class PipeTransport : Transport {
 }
 
 class MacConnectionTest {
+    private val testPairKey = "c".repeat(64)
+
+    /** 解开客户端发来的 hello 信封。 */
+    private fun openHello(frame: ProtocolFrame): JSONObject =
+        HelloCipher.open(JSONObject(String(frame.payload, Charsets.UTF_8)), testPairKey)!!
     private class Listener : MacConnectionListener {
         val frames = mutableListOf<ByteArray>()
         val events = mutableListOf<ServerResponse>()
@@ -119,12 +125,16 @@ class MacConnectionTest {
                         if (n > 0) {
                             for (f in decoder.feed(buf, 0, n)) {
                                 synchronized(commands) { commands.add(f) }
-                                if (!helloReplied &&
-                                    String(f.payload, Charsets.UTF_8).contains("\"op\":\"hello\"")) {
+                                val outer = JSONObject(String(f.payload, Charsets.UTF_8))
+                                if (!helloReplied && HelloCipher.isEnvelope(outer)) {
                                     helloReplied = true
-                                    assertTrue(String(f.payload, Charsets.UTF_8).contains("\"token\":\"good\""))
+                                    val hello = openHello(f)
+                                    assertEquals("hello", hello.optString("op"))
+                                    assertEquals("good", hello.optString("token"))
+                                    val ackJson = JSONObject(
+                                        """{"op":"hello-ack","ok":true,"protocol":1,"serverName":"Mac","mock":false}""")
                                     transport.serverWrite(ProtocolFrame.json(
-                                        """{"op":"hello-ack","ok":true,"protocol":1,"serverName":"Mac","mock":false}""".toByteArray()))
+                                        HelloCipher.seal(ackJson, testPairKey)!!.toString().toByteArray()))
                                     transport.serverWrite(ProtocolFrame.json(
                                         """{"op":"screen-info","width":1440,"height":900,"pixelWidth":800,"pixelHeight":500,"fps":10,"quality":0.6,"maxWidth":800,"mock":false}""".toByteArray()))
                                 }
@@ -141,7 +151,8 @@ class MacConnectionTest {
 
         val listener = Listener()
         val connection = MacConnection(transport)
-        val ack = connection.connect("pipe", 1, "good", "测试手机", listener, timeoutMs = 3000)
+        val ack = connection.connect("pipe", 1, "good", "测试手机", listener, timeoutMs = 3000,
+                                     pairKey = testPairKey)
 
         assertTrue(ack.ok)
         assertEquals("Mac", ack.serverName)
@@ -176,7 +187,7 @@ class MacConnectionTest {
         val server = Thread {
             val frames = transport.serverReadFrames()
             assertTrue(frames.isNotEmpty())
-            val helloJson = String(frames[0].payload, Charsets.UTF_8)
+            val helloJson = openHello(frames[0]).toString()
             assertTrue(helloJson.contains("\"token\":\"WRONG\""))
             transport.serverWrite(ProtocolFrame.json(
                 """{"op":"error","code":"auth","message":"token 错误"}""".toByteArray()))
@@ -186,7 +197,8 @@ class MacConnectionTest {
         val listener = Listener()
         val connection = MacConnection(transport)
         val ex = assertFailsWith<SecurityException> {
-            connection.connect("pipe", 1, "WRONG", "手机", listener, timeoutMs = 3000)
+            connection.connect("pipe", 1, "WRONG", "手机", listener, timeoutMs = 3000,
+                               pairKey = testPairKey)
         }
         assertTrue(ex.message!!.contains("auth"))
         assertFalse(connection.connected, "鉴权失败不应保持连接")
@@ -199,7 +211,8 @@ class MacConnectionTest {
         val listener = Listener()
         val connection = MacConnection(transport)
         val ex = assertFailsWith<Exception> {
-            connection.connect("pipe", 1, "good", "手机", listener, timeoutMs = 300)
+            connection.connect("pipe", 1, "good", "手机", listener, timeoutMs = 300,
+                               pairKey = testPairKey)
         }
         assertTrue(ex is java.io.IOException || ex is IllegalStateException)
         assertFalse(connection.connected)

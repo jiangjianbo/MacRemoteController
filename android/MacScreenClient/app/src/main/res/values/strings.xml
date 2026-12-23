@@ -10,6 +10,7 @@
     <string name="hint_token">Pairing token (in Mac menu-bar QR window)</string>
     <string name="btn_connect">Connect</string>
     <string name="btn_qr_pair">Scan QR to pair</string>
+    <string name="err_need_pair_key">Missing pairing key — please scan the QR code on your Mac to pair first.</string>
     <string name="my_macs_section">My computers</string>
     <string name="my_macs_empty">No computers yet — pair once via QR, then reconnect without scanning.</string>
     <string name="my_macs_delete">Delete</string>

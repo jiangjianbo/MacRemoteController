@@ -71,7 +71,15 @@
 
 JSON 控制消息（UTF-8，均为单层对象，请求带 `op`，响应带 `op`；请求可带 `id`，响应原样带回）：
 
-手机→Mac：`hello{token,deviceName,deviceId?,deviceToken?,model?}`(必须第一条；deviceId 为手机安装级 UUID，首次配对成功后 Mac 按 deviceId 登记设备并签发专用 deviceToken 回传；后续 hello 只带 deviceToken 即可免扫码直连，同时刷新设备目录的 lastSeen/lastHost；token 与 deviceToken 至少其一)、`ping`、`get-status`、`subscribe{video,active?,viewportW?}`
+握手加密（T44）：配对密钥随二维码下发（`macscreen://connect?...&k=<64hex>`，QR 为带外
+信道，密钥不走网络）；hello 一律为 AES-256-GCM 信封 `{"op":"hello","enc":"v1","data":
+base64(12B nonce||密文||16B tag)}`（内层为原 JSON，token/deviceId/deviceToken 不出明文），
+hello-ack 同样封信封（deviceToken 不出明文）；解密失败按鉴权失败断开；无密钥无法握手。
+握手后的控制消息不含敏感字段，保持明文 JSON。
+手机→Mac：hello 信封内层 `{token,deviceName,deviceId?,deviceToken?,model?}`(必须第一条且必须加密；
+deviceId 为手机安装级 UUID，首次配对成功后 Mac 按 deviceId 登记设备并签发专用 deviceToken 回传；
+后续 hello 只带 deviceToken 即可免扫码直连，同时刷新设备目录的 lastSeen/lastHost；token 与
+deviceToken 至少其一)、`ping`、`get-status`、`subscribe{video,active?,viewportW?}`
 (active=false=退后台保订阅降帧；viewportW=手机视口宽px，Mac按min(设置,视口)缩放)、
 `set-capture{enabled?,fps?,quality?,maxWidth?}`、`list-windows`、`activate-window{windowId}`、
 `mouse{action: click|double|right|down|move|drag|up, x, y}`(x,y 为 0~1 归一化坐标)、
@@ -86,7 +94,7 @@ Mac→手机：`hello-ack{ok,protocol,serverName,mock,deviceToken?,macModel?}`(d
 仅允许同网段/回环连接（见 `LANGuard`），公网地址一律拒绝；45 秒无消息断开。
 设备信任（T43）：配对即信任并登记到设备目录；电脑端为每台手机保存上次令牌与生效时间。
 直连授权 = 双要素（deviceId + 上次令牌成对匹配，单纯 id 无论信任与否都不能直连）；
-非信任设备令牌有效期 30 天（直连成功自动续期），过期后直连被拒，须重新扫码恢复；
+非信任设备令牌有效期 8 小时（直连成功自动续期），过期后直连被拒，须重新扫码恢复；
 受信任设备的令牌过期不影响直连；菜单栏关闭信任 = 取消过期豁免；删除设备 = 撤销令牌。
 
 ## 5. 测试策略

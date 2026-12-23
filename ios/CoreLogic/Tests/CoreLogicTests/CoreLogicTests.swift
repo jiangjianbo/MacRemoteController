@@ -359,4 +359,48 @@ final class VoiceCodecTests: XCTestCase {
         store.remove(host: "h1", port: 9700)
         XCTAssertEqual(store.all().map { $0.deviceToken }, ["t2"])
     }
+
+    // MARK: - T44 握手加密（HelloCipher + PairingUri.k）
+
+    func testHelloCipherSealOpenRoundTrip() {
+        let key = String(repeating: "a", count: 64)
+        let payload: [String: Any] = ["op": "hello", "token": "tok",
+                                      "deviceId": "uuid-1", "deviceToken": "dt-1"]
+        let envelope = HelloCipher.seal(payload, pairKey: key)!
+        // 信封结构：外层无明文敏感字段
+        XCTAssertEqual(envelope["op"] as? String, "hello")
+        XCTAssertEqual(envelope["enc"] as? String, "v1")
+        XCTAssertNotNil(envelope["data"] as? String)
+        XCTAssertNil(envelope["token"])
+        XCTAssertNil(envelope["deviceId"])
+
+        let inner = HelloCipher.open(envelope, pairKey: key)!
+        XCTAssertEqual(inner["token"] as? String, "tok")
+        XCTAssertEqual(inner["deviceId"] as? String, "uuid-1")
+        XCTAssertEqual(inner["deviceToken"] as? String, "dt-1")
+    }
+
+    func testHelloCipherRejectsWrongKeyAndTampering() {
+        let key = String(repeating: "a", count: 64)
+        let envelope = HelloCipher.seal(["op": "hello", "token": "t"], pairKey: key)!
+
+        XCTAssertNil(HelloCipher.open(envelope, pairKey: String(repeating: "b", count: 64)),
+                     "错误密钥必须解密失败")
+        var tampered = envelope
+        tampered["data"] = ((envelope["data"] as? String) ?? "").dropLast(4) + "AAAA"
+        XCTAssertNil(HelloCipher.open(tampered, pairKey: key), "篡改密文必须解密失败")
+        XCTAssertNil(HelloCipher.open(envelope, pairKey: "short"))
+        XCTAssertNil(HelloCipher.seal(["op": "hello"], pairKey: String(repeating: "z", count: 64)),
+                     "非 hex 密钥返回 nil")
+        XCTAssertTrue(HelloCipher.isEnvelope(envelope))
+        XCTAssertFalse(HelloCipher.isEnvelope(["op": "ping"]))
+    }
+
+    func testPairingUriCarriesPairKey() {
+        let key = String(repeating: "c", count: 64)
+        let info = PairingUri.parse("macscreen://connect?host=h&port=9700&token=t&name=Mac&k=\(key)")!
+        XCTAssertEqual(info.pairKey, key)
+        let noKey = PairingUri.parse("macscreen://connect?host=h&port=9700&token=t")!
+        XCTAssertEqual(noKey.pairKey, "", "异常 QR 无密钥 → 上层应拒绝连接")
+    }
 }

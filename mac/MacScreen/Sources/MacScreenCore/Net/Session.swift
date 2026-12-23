@@ -57,6 +57,8 @@ public final class Session {
     private var watchdog: DispatchSourceTimer?
     /// 最近活跃时刻（入站请求或视频帧外发都算）——只看屏幕不操作的会话靠视频流续命
     private var lastActivity = Date()
+    /// 本次 hello 是否走加密信封（决定 hello-ack 是否封信封）。
+    var helloEncrypted = false
 
     public init(connection: Connection,
                 tokenStore: TokenStore,
@@ -174,16 +176,22 @@ public final class Session {
     }
 
     /// 统一完成 hello：置活跃态 + 看门狗 + ack/初始事件（ack 按需携带专用令牌）。
+    /// hello-ack 含专用令牌，一律封加密信封（与请求同密钥）。
     private func completeHello(_ req: Request, deviceToken: String?) {
         state = .active
         scheduleIdleWatchdog()
         Log.i("设备已连接：\(deviceName) (\(connection.peerAddress))")
-        sendEvent(ServerEvent.helloAck(serverName: router.serverName,
+        let ack = ServerEvent.helloAck(serverName: router.serverName,
                                        protocolVersion: Self.protocolVersion,
                                        mock: router.mockMode,
                                        id: req.id,
                                        deviceToken: deviceToken,
-                                       macModel: macModel.isEmpty ? nil : macModel))
+                                       macModel: macModel.isEmpty ? nil : macModel)
+        if helloEncrypted, let sealed = HelloCipher.seal(ack.dict, pairKey: tokenStore.pairKey) {
+            sendEvent(ServerEvent(sealed))
+        } else {
+            sendEvent(ack)
+        }
         sendEvent(ServerEvent.screenInfo(router.capture.currentInfo(), id: req.id))
         sendEvent(ServerEvent.captureState(enabled: router.capture.isRunning,
                                            permission: router.capture.permissionGranted,
@@ -218,6 +226,34 @@ public final class Session {
                     // 手机不会发视频；忽略
                     continue
                 case .json:
+                    // T44：握手强制加密信封（无 pairKey 无法握手；旧明文协议已移除）。
+                    // 后续控制消息不含敏感字段，保持明文 JSON。
+                    if self.state == .awaitingHello {
+                        guard let raw = (try? JSONSerialization.jsonObject(with: frame.payload)) as? [String: Any],
+                              HelloCipher.isEnvelope(raw),
+                              let inner = HelloCipher.open(raw, pairKey: self.tokenStore.pairKey),
+                              let innerData = try? JSONSerialization.data(withJSONObject: inner),
+                              let req = Request.parse(innerData) else {
+                            Log.i("握手非加密信封或解密失败：\(self.connection.peerAddress)")
+                            self.sendEvent(ServerEvent.error(code: "auth",
+                                                             message: "握手需加密信封，请扫码配对获取密钥",
+                                                             id: nil))
+                            self.close(afterDelay: 0.3)
+                            continue
+                        }
+                        self.helloEncrypted = true
+                        switch self.state {
+                        case .awaitingHello:
+                            if req.op == "hello" {
+                                self.handleHello(req)
+                            } else {
+                                self.sendEvent(ServerEvent.error(code: "auth", message: "请先发送 hello", id: req.id))
+                            }
+                        default:
+                            break
+                        }
+                        continue
+                    }
                     guard let req = Request.parse(frame.payload) else {
                         self.sendEvent(ServerEvent.error(code: "bad-json", message: "无法解析 JSON", id: nil))
                         continue

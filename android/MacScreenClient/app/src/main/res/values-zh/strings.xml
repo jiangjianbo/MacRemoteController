@@ -10,6 +10,7 @@
     <string name="hint_token">配对令牌（Mac 菜单栏二维码窗口可见）</string>
     <string name="btn_connect">连接</string>
     <string name="btn_qr_pair">扫码配对</string>
+    <string name="err_need_pair_key">缺少配对密钥——请先扫码 Mac 上的二维码完成配对。</string>
     <string name="my_macs_section">我的电脑</string>
     <string name="my_macs_empty">还没有记录——扫码配对一次，之后免扫码直接重连。</string>
     <string name="my_macs_delete">删除</string>

@@ -80,6 +80,17 @@ final class SessionTests: XCTestCase {
         return (session, conn)
     }
 
+    /// T44：握手一律加密信封——测试发送端封包。
+    private func sendHello(_ conn: FakeConnection, _ inner: [String: Any]) {
+        let envelope = HelloCipher.seal(inner, pairKey: tokenStore.pairKey)!
+        conn.simulateInbound(ProtocolFrame.json(envelope)!.encoded())
+    }
+
+    /// T44：hello-ack 为信封，解密取内层再断言。
+    private func decryptAck(_ outer: [String: Any]) -> [String: Any]? {
+        HelloCipher.open(outer, pairKey: tokenStore.pairKey)
+    }
+
     private func runOnSessionQueue(_ session: Session, _ body: @escaping () -> Void) {
         let exp = expectation(description: "queue")
         session.queue.async {
@@ -91,13 +102,12 @@ final class SessionTests: XCTestCase {
 
     func testHelloSuccessFlow() throws {
         let (session, conn) = makeSession()
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken",
-                                                 "deviceName": "测试手机"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken", "deviceName": "测试手机"])
         runOnSessionQueue(session) {}
 
         let events = conn.sentEvents()
-        let ack = events.first { $0["op"] as? String == "hello-ack" }
-        XCTAssertNotNil(ack, "应收到 hello-ack")
+        let ack = events.first { $0["op"] as? String == "hello-ack" }.flatMap(decryptAck)
+        XCTAssertNotNil(ack, "应收到（解密后的）hello-ack")
         XCTAssertEqual(ack?["ok"] as? Bool, true)
         XCTAssertEqual(ack?["serverName"] as? String, "TestMac")
         XCTAssertNotNil(events.first { $0["op"] as? String == "screen-info" })
@@ -107,7 +117,7 @@ final class SessionTests: XCTestCase {
 
     func testWrongTokenRejectedAndClosed() throws {
         let (session, conn) = makeSession()
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "WRONG"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "WRONG"])
         runOnSessionQueue(session) {}
 
         let events = conn.sentEvents()
@@ -124,7 +134,7 @@ final class SessionTests: XCTestCase {
 
     func testNonLANPeerRejected() throws {
         let (session, conn) = makeSession(peer: "88.88.88.88:1234")
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken"])
         runOnSessionQueue(session) {}
 
         let events = conn.sentEvents()
@@ -162,7 +172,7 @@ final class SessionTests: XCTestCase {
         }
 
         let (session, conn) = makeSession()
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken"])
         conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true])!.encoded())
         runOnSessionQueue(session) {}
 
@@ -202,7 +212,7 @@ final class SessionTests: XCTestCase {
     /// 订阅链路端到端：subscribe 带 active/viewportW → 注册表统计 → 捕获降帧/缩放。
     func testBackgroundViewerThrottlesFpsAndViewportScales() throws {
         let (session, conn) = makeSession()
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken"])
         conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
                                                  "viewportW": 720])!.encoded())
         runOnSessionQueue(session) {}
@@ -230,7 +240,7 @@ final class SessionTests: XCTestCase {
 
     func testVideoSubscriptionAndBroadcast() throws {
         let (session, conn) = makeSession()
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken"])
         runOnSessionQueue(session) {}
         conn.clearSent()
 
@@ -258,7 +268,7 @@ final class SessionTests: XCTestCase {
 
     func testUnsubscribedSessionGetsNoFramesAfterUnsubscribe() throws {
         let (session, conn) = makeSession()
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken"])
         conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true])!.encoded())
         conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": false])!.encoded())
         runOnSessionQueue(session) {}
@@ -307,7 +317,7 @@ extension SessionTests {
         let (s1, c1) = makeSession(on: fresh)
         let (s2, c2) = makeSession(on: fresh)
         for c in [c1, c2] {
-            c.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+            sendHello(c, ["op": "hello", "token": "goodtoken"])
         }
         c1.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
                                                "active": true, "viewportW": 1080])!.encoded())
@@ -336,7 +346,7 @@ extension SessionTests {
         fresh.onViewersChanged = { calls += 1; last = $0 }
 
         let (session, conn) = makeSession(on: fresh)
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken"])
         conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true])!.encoded())
         waitUntilTrue("首次订阅应回调") { calls >= 1 && last?.subscribers == 1 }
 
@@ -368,7 +378,7 @@ extension SessionTests {
                                    extra: [String: Any] = [:]) {
         var sub: [String: Any] = ["op": "subscribe", "video": true]
         sub.merge(extra) { _, new in new }
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken"])
         conn.simulateInbound(ProtocolFrame.json(sub)!.encoded())
     }
 
@@ -486,17 +496,17 @@ extension SessionTests {
     }
 
     private func ackEvent(_ conn: FakeConnection) -> [String: Any]? {
-        conn.sentEvents().first { $0["op"] as? String == "hello-ack" }
+        guard let outer = conn.sentEvents().first(where: { $0["op"] as? String == "hello-ack" }) else {
+            return nil
+        }
+        return decryptAck(outer)
     }
 
     /// 场景1：扫码配对（全局令牌 + deviceId）→ ack 带专用令牌与本机型号，目录登记。
     func testPairedHelloIssuesDeviceToken() {
         let dir = InMemoryDeviceDirectory()
         let (session, conn) = makeSession(devices: dir)
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken",
-                                                 "deviceName": "张三的手机",
-                                                 "deviceId": "phone-uuid-1",
-                                                 "model": "Pixel 7"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken", "deviceName": "张三的手机", "deviceId": "phone-uuid-1", "model": "Pixel 7"])
         runOnSessionQueue(session) {}
 
         let ack = ackEvent(conn)
@@ -529,9 +539,7 @@ extension SessionTests {
         try Thread.sleep(forTimeInterval: 0.05) // 保证 lastSeen 可见推进
 
         let (session, conn) = makeSession(devices: dir)
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d0.token,
-                                                 "deviceName": "新名",
-                                                 "deviceId": "phone-uuid-2"])!.encoded())
+        sendHello(conn, ["op": "hello", "deviceToken": d0.token, "deviceName": "新名", "deviceId": "phone-uuid-2"])
         runOnSessionQueue(session) {}
 
         XCTAssertEqual(ackEvent(conn)?["ok"] as? Bool, true, "受信任设备应免扫码直连成功")
@@ -558,20 +566,16 @@ extension SessionTests {
         XCTAssertEqual(d0.trusted, false, "新登记默认非信任")
         XCTAssertEqual(d0.lastToken, d0.token, "签发时保存上次令牌")
         let (session1, conn1) = makeSession(devices: dir)
-        conn1.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d0.token,
-                                                  "deviceId": "phone-uuid-4",
-                                                  "deviceName": "a"])!.encoded())
+        sendHello(conn1, ["op": "hello", "deviceToken": d0.token, "deviceId": "phone-uuid-4", "deviceName": "a"])
         runOnSessionQueue(session1) {}
         XCTAssertEqual(ackEvent(conn1)?["ok"] as? Bool, true,
                        "非信任设备持有效令牌应可直连")
         conn1.close()
 
         // ② 令牌过期（拨回 31 天前）后直连（仍非信任）→ 拒绝
-        dir.renewToken(id: "phone-uuid-4", at: Date().addingTimeInterval(-31 * 86400))
+        dir.renewToken(id: "phone-uuid-4", at: Date().addingTimeInterval(-9 * 3600))
         let (session2, conn2) = makeSession(devices: dir)
-        conn2.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d0.token,
-                                                  "deviceId": "phone-uuid-4",
-                                                  "deviceName": "a"])!.encoded())
+        sendHello(conn2, ["op": "hello", "deviceToken": d0.token, "deviceId": "phone-uuid-4", "deviceName": "a"])
         runOnSessionQueue(session2) {}
         let events2 = conn2.sentEvents()
         XCTAssertTrue(events2.contains { $0["op"] as? String == "error" },
@@ -582,10 +586,7 @@ extension SessionTests {
 
         // ③ 重新扫码配对 → 恢复信任 + 令牌续期（确定性签发不换发）
         let (session3, conn3) = makeSession(devices: dir)
-        conn3.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken",
-                                                  "deviceName": "a",
-                                                  "deviceId": "phone-uuid-4",
-                                                  "model": "Pixel 7"])!.encoded())
+        sendHello(conn3, ["op": "hello", "token": "goodtoken", "deviceName": "a", "deviceId": "phone-uuid-4", "model": "Pixel 7"])
         runOnSessionQueue(session3) {}
         XCTAssertEqual(ackEvent(conn3)?["ok"] as? Bool, true, "重新扫码应配对成功")
         let afterRePair = dir.device(id: "phone-uuid-4")
@@ -595,12 +596,10 @@ extension SessionTests {
         conn3.close()
 
         // ④ 设置为信任手机后，令牌过期直连 → 通过（信任豁免过期）
-        dir.renewToken(id: "phone-uuid-4", at: Date().addingTimeInterval(-31 * 86400))
+        dir.renewToken(id: "phone-uuid-4", at: Date().addingTimeInterval(-9 * 3600))
         XCTAssertTrue(dir.device(id: "phone-uuid-4")!.tokenExpired())
         let (session4, conn4) = makeSession(devices: dir)
-        conn4.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d0.token,
-                                                  "deviceId": "phone-uuid-4",
-                                                  "deviceName": "a"])!.encoded())
+        sendHello(conn4, ["op": "hello", "deviceToken": d0.token, "deviceId": "phone-uuid-4", "deviceName": "a"])
         runOnSessionQueue(session4) {}
         XCTAssertEqual(ackEvent(conn4)?["ok"] as? Bool, true,
                        "受信任设备的过期令牌仍应可直连")
@@ -610,8 +609,7 @@ extension SessionTests {
 
         // ⑤ 单纯 deviceId（无令牌、无全局令牌）→ 拒绝（无论信任与否）
         let (session5, conn5) = makeSession(devices: dir)
-        conn5.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceId": "phone-uuid-4",
-                                                  "deviceName": "a"])!.encoded())
+        sendHello(conn5, ["op": "hello", "deviceId": "phone-uuid-4", "deviceName": "a"])
         runOnSessionQueue(session5) {}
         let events5 = conn5.sentEvents()
         XCTAssertNil(events5.first { $0["op"] as? String == "hello-ack" },
@@ -622,9 +620,7 @@ extension SessionTests {
 
         // ⑥ deviceId + 错误令牌 → 拒绝（id 与上次令牌必须成对匹配）
         let (session6, conn6) = makeSession(devices: dir)
-        conn6.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceId": "phone-uuid-4",
-                                                  "deviceToken": "deadbeef\(String(repeating: "0", count: 24))",
-                                                  "deviceName": "a"])!.encoded())
+        sendHello(conn6, ["op": "hello", "deviceId": "phone-uuid-4", "deviceToken": "deadbeef\(String(repeating: "0", count: 24))", "deviceName": "a"])
         runOnSessionQueue(session6) {}
         let events6 = conn6.sentEvents()
         XCTAssertNil(events6.first { $0["op"] as? String == "hello-ack" },
@@ -641,9 +637,7 @@ extension SessionTests {
         dir.remove(id: "phone-uuid-3")
 
         let (session, conn) = makeSession(devices: dir)
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d.token,
-                                                 "deviceName": "x",
-                                                 "deviceId": "phone-uuid-3"])!.encoded())
+        sendHello(conn, ["op": "hello", "deviceToken": d.token, "deviceName": "x", "deviceId": "phone-uuid-3"])
         runOnSessionQueue(session) {}
 
         let events = conn.sentEvents()
@@ -657,8 +651,7 @@ extension SessionTests {
     func testLegacyHelloWithoutDeviceIdUnchanged() {
         let dir = InMemoryDeviceDirectory()
         let (session, conn) = makeSession(devices: dir)
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken",
-                                                 "deviceName": "旧手机"])!.encoded())
+        sendHello(conn, ["op": "hello", "token": "goodtoken", "deviceName": "旧手机"])
         runOnSessionQueue(session) {}
 
         let ack = ackEvent(conn)
@@ -672,10 +665,10 @@ extension SessionTests {
     func testForgedDeviceTokenRejected() {
         let dir = InMemoryDeviceDirectory()
         let (session, conn) = makeSession(devices: dir)
-        conn.simulateInbound(ProtocolFrame.json(["op": "hello",
-                                                 "deviceToken": "deadbeef000000000000000000000000",
-                                                 "deviceName": "x",
-                                                 "deviceId": "ghost"])!.encoded())
+        sendHello(conn, ["op": "hello",
+                         "deviceToken": "deadbeef000000000000000000000000",
+                         "deviceName": "x",
+                         "deviceId": "ghost"])
         runOnSessionQueue(session) {}
 
         let events = conn.sentEvents()

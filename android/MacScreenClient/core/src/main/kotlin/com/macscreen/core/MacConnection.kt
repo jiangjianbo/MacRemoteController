@@ -1,5 +1,6 @@
 package com.macscreen.core
 
+import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -92,14 +93,18 @@ class MacConnection(private val transport: Transport) {
     fun connect(host: String, port: Int, token: String, deviceName: String,
                 listener: MacConnectionListener, timeoutMs: Int = 5000,
                 deviceId: String? = null, deviceToken: String? = null,
-                model: String? = null): ServerResponse.HelloAck {
+                model: String? = null, pairKey: String? = null): ServerResponse.HelloAck {
         synchronized(lock) {
             if (connected) throw IllegalStateException("已连接")
+            val inner = Requests.hello(token = token, deviceName = deviceName,
+                                       deviceId = deviceId, deviceToken = deviceToken,
+                                       model = model)
+            // T44：hello 一律加密信封（无 pairKey 直接失败——密钥只能来自扫码配对）
+            val pk = pairKey ?: throw SecurityException("缺少配对密钥，请扫码配对")
+            val envelope = HelloCipher.seal(JSONObject(String(inner)), pk)
+                ?: throw SecurityException("配对密钥无效（应为 64 位 hex），请重新扫码")
             transport.open(host, port, timeoutMs)
-            transport.write(ProtocolFrame.json(
-                Requests.hello(token = token, deviceName = deviceName,
-                               deviceId = deviceId, deviceToken = deviceToken,
-                               model = model)).encoded())
+            transport.write(ProtocolFrame.json(envelope.toString().toByteArray()).encoded())
 
             // 同步等待 hello-ack / error / 断开（复用同一解码器，多余帧缓存）
             var ack: ServerResponse.HelloAck? = null
@@ -109,7 +114,17 @@ class MacConnection(private val transport: Transport) {
                 val frames = readSomeFrames(budget)
                 for (frame in frames) {
                     when (frame.kind) {
-                        ProtocolFrame.Kind.JSON -> when (val resp = ServerResponse.parse(frame.payload)) {
+                        ProtocolFrame.Kind.JSON -> {
+                            // T44：hello-ack 为信封，解密取内层再解析
+                            val raw = JSONObject(String(frame.payload))
+                            val payload: ByteArray =
+                                if (HelloCipher.isEnvelope(raw)) {
+                                    HelloCipher.open(raw, pk)?.toString()?.toByteArray()
+                                        ?: throw SecurityException("hello-ack 解密失败，配对密钥可能已轮换，请重新扫码")
+                                } else {
+                                    frame.payload
+                                }
+                            when (val resp = ServerResponse.parse(payload)) {
                             is ServerResponse.HelloAck -> {
                                 if (resp.ok) ack = resp else throw SecurityException("鉴权失败：服务器拒绝 hello")
                             }
@@ -118,6 +133,7 @@ class MacConnection(private val transport: Transport) {
                                 throw SecurityException("鉴权失败：${resp.code} ${resp.message}")
                             }
                             else -> { /* 握手期间的其他事件，握手完成后交给回调 */ }
+                            }
                         }
                         ProtocolFrame.Kind.JPEG -> { /* 握手期间不应有帧，忽略 */ }
                     }

@@ -98,6 +98,10 @@ class MainActivity : Activity() {
                 toast(getString(R.string.err_need_host_token))
                 return@setOnClickListener
             }
+            if (app.settings.pairKey.isEmpty()) {
+                toast(getString(R.string.err_need_pair_key))
+                return@setOnClickListener
+            }
             app.settings.host = host
             app.settings.port = port
             app.settings.token = token
@@ -159,6 +163,10 @@ class MainActivity : Activity() {
                 text = title
                 isAllCaps = false
                 setOnClickListener {
+                    if (app.settings.pairKey.isEmpty()) {
+                        toast(getString(R.string.err_need_pair_key))
+                        return@setOnClickListener
+                    }
                     app.settings.host = mac.host
                     app.settings.port = mac.port
                     app.settings.token = ""  // 专用令牌路径，无需全局配对令牌
@@ -231,6 +239,7 @@ class MainActivity : Activity() {
             app.settings.host = info.host
             app.settings.port = info.port
             app.settings.token = info.token
+            app.settings.pairKey = info.pairKey   // T44：QR 带外下发握手密钥
             fillForm()
             openScreen()
         }

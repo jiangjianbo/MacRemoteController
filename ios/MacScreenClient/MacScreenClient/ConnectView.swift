@@ -41,6 +41,40 @@ struct ConnectView: View {
                     }
                 }
 
+                Section(header: Text("section_my_macs")) {
+                    let macs = session.macStore.all()
+                    if macs.isEmpty {
+                        Text("my_macs_empty").font(.caption).foregroundColor(.secondary)
+                    }
+                    ForEach(macs.indices, id: \.self) { i in
+                        let mac = macs[i]
+                        HStack {
+                            Button {
+                                // 免扫码直连：专用令牌在 connect 内部从记录读取
+                                settings.host = mac.host
+                                settings.port = mac.port
+                                session.connect(host: mac.host, port: mac.port)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(mac.name.isEmpty ? "\(mac.host):\(mac.port)"
+                                                           : mac.name).foregroundColor(.primary)
+                                    Text(mac.macModel.isEmpty
+                                         ? "\(mac.host):\(mac.port)"
+                                         : "\(mac.macModel) · \(mac.host):\(mac.port)")
+                                        .font(.caption).foregroundColor(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button(action: {
+                                session.removeSavedMac(host: mac.host, port: mac.port)
+                            }) {
+                                Image(systemName: "trash")
+                                    .foregroundColor(.red)
+                            }.buttonStyle(PlainButtonStyle())
+                        }
+                    }
+                }
+
                 Section(header: Text("section_manual")) {
                     TextField("field_host", text: $settings.host)
                         .keyboardType(.decimalPad)

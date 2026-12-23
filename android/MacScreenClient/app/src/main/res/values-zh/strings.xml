@@ -10,6 +10,10 @@
     <string name="hint_token">配对令牌（Mac 菜单栏二维码窗口可见）</string>
     <string name="btn_connect">连接</string>
     <string name="btn_qr_pair">扫码配对</string>
+    <string name="my_macs_section">我的电脑</string>
+    <string name="my_macs_empty">还没有记录——扫码配对一次，之后免扫码直接重连。</string>
+    <string name="my_macs_delete">删除</string>
+    <string name="my_macs_deleted">已删除</string>
     <string name="btn_voice_settings">语音与高级设置</string>
     <string name="err_need_host_token">请填写地址与令牌</string>
     <string name="discovering">正在发现…（确保手机与 Mac 在同一 Wi-Fi）</string>

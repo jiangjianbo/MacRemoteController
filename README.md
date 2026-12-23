@@ -114,7 +114,9 @@ iOS e2e（模拟器自动化）：启动 mock agent（`--mock-capture --mock-inp
 magic 'MS'(4D 53) | kind(01=JSON, 02=JPEG) | flags(00) | u32 LE length | payload
 ```
 
-操作（JSON，含 `id` 回带）：`hello{token,deviceName}`（5s 握手超时）→ `hello-ack`；`ping/get-status/subscribe{video}/set-capture/list-windows/activate-window{windowId}/mouse{action,x,y 归一化}/scroll/type-text{text,submit}/press-key{key,modifiers}`；错误返回 `error{code,message}`。
+操作（JSON，含 `id` 回带）：`hello{token,deviceName,deviceId?,deviceToken?,model?}`（5s 握手超时；首次扫码配对成功后 Mac 按 deviceId 登记并签发专用 deviceToken（hello-ack 下发），后续直连只带 deviceToken 免扫码；被 Mac 端删除的设备须重新扫码。直连授权为双要素（deviceId + 上次令牌成对匹配，电脑端
+保存每台手机的上次令牌；单纯手机 id 无论信任与否均不能直连）：非信任设备令牌 30 天有效
+（直连自动续期），过期须重新扫码；受信任设备的令牌过期不影响直连，关闭信任即取消豁免）→ `hello-ack`；`ping/get-status/subscribe{video,active?,viewportW?}/set-capture/list-windows/activate-window{windowId}/mouse{action,x,y 归一化}/scroll/type-text{text,submit}/press-key{key,modifiers}`；错误返回 `error{code,message}`。
 
 QR 内容：`macscreen://connect?host=..&port=..&token=..&name=..`。
 

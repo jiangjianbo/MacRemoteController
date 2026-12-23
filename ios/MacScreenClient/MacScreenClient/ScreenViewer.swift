@@ -25,6 +25,15 @@ struct ScreenViewer: View {
             }
         }
         .onAppear { session.connect() }
+        // 退后台不退订：降帧保活，回前台免重连（对齐 Android onPause/onResume）
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.didEnterBackgroundNotification)) { _ in
+            session.setViewerActive(false)
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIApplication.willEnterForegroundNotification)) { _ in
+            session.setViewerActive(true)
+        }
         // toast（错误/提示）
         .toast(message: $session.toast)
     }

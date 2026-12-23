@@ -50,7 +50,16 @@ public final class CommandRouter {
         case "subscribe":
             let want = req.video ?? true
             session.wantsVideo = want
-            Log.i("\(session.deviceName) 视频订阅：\(want)")
+            // 退后台不退订：active=false 让 Mac 降到 idleFps 保活，回前台免重连；
+            // viewportW 上报手机视口宽度，Mac 按 min(设置 maxWidth, 视口) 缩放（T42）。
+            if let active = req.active { session.isViewerActive = active }
+            if let w = req.viewportW, w > 0 { session.viewportWidth = w }
+            if !want {
+                // 退订时复位观看状态，避免残留影响下次订阅
+                session.isViewerActive = true
+                session.viewportWidth = nil
+            }
+            Log.i("\(session.deviceName) 视频订阅：\(want) active=\(session.isViewerActive) viewport=\(session.viewportWidth.map(String.init) ?? "-")")
             var events: [ServerEvent] = [ServerEvent.screenInfo(capture.currentInfo(), id: req.id)]
             if want {
                 events.append(ServerEvent.captureState(enabled: capture.isRunning,

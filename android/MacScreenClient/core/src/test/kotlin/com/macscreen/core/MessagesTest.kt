@@ -88,6 +88,42 @@ class MessagesTest {
     }
 
     @Test
+    fun subscribeBackwardCompatibleDefaults() {
+        // 老用法：不带 active/viewportW，产出的 JSON 与 T42 之前字段完全一致（老 Mac 端可解析）
+        val plain = JSONObject(String(Requests.subscribe(true)))
+        assertEquals("subscribe", plain.getString("op"))
+        assertTrue(plain.getBoolean("video"))
+        assertFalse(plain.has("active"))
+        assertFalse(plain.has("viewportW"))
+        val off = JSONObject(String(Requests.subscribe(false)))
+        assertEquals("subscribe", off.getString("op"))
+        assertFalse(off.getBoolean("video"))
+        assertFalse(off.has("active"))
+        assertFalse(off.has("viewportW"))
+    }
+
+    @Test
+    fun subscribeCarriesActiveAndViewport() {
+        // 退后台保活（T42）：active=false 不退订；视口宽度按 min(设置, 视口) 缩放用
+        val bg = JSONObject(String(Requests.subscribe(true, active = false, viewportW = 720)))
+        assertEquals("subscribe", bg.getString("op"))
+        assertTrue(bg.getBoolean("video"))
+        assertFalse(bg.getBoolean("active"))
+        assertEquals(720, bg.getInt("viewportW"))
+
+        // 回前台：active=true 时不写 active 字段（与默认一致，报文最小）
+        val fg = JSONObject(String(Requests.subscribe(true, active = true, viewportW = 1080)))
+        assertFalse(fg.has("active"))
+        assertEquals(1080, fg.getInt("viewportW"))
+
+        // 非法视口不应写入报文
+        val bad = JSONObject(String(Requests.subscribe(true, viewportW = 0)))
+        assertFalse(bad.has("viewportW"))
+        val neg = JSONObject(String(Requests.subscribe(true, viewportW = -5)))
+        assertFalse(neg.has("viewportW"))
+    }
+
+    @Test
     fun pairingUriParse() {
         val info = PairingUri.parse(
             "macscreen://connect?host=192.168.1.5&port=9700&token=t0k%26en&name=%E5%BC%A0%E4%B8%89%E7%9A%84Mac"
@@ -104,5 +140,76 @@ class MessagesTest {
         assertNull(PairingUri.parse("https://example.com"))
         assertNull(PairingUri.parse("macscreen://connect?host=1.2.3.4"))
         assertNull(PairingUri.parse("macscreen://connect?host=1.2.3.4&port=abc&token=x"))
+    }
+
+    @Test
+    fun helloCarriesDeviceMemoryFields() {
+        // T43 设备记忆：deviceId/deviceToken/model 可选字段
+        val full = JSONObject(String(Requests.hello(
+            token = null, deviceName = "张三的手机",
+            deviceId = "uuid-1", deviceToken = "tok-abc", model = "Pixel 7")))
+        assertEquals("hello", full.getString("op"))
+        assertEquals("张三的手机", full.getString("deviceName"))
+        assertFalse(full.has("token"), "直连路径不带全局令牌")
+        assertEquals("uuid-1", full.getString("deviceId"))
+        assertEquals("tok-abc", full.getString("deviceToken"))
+        assertEquals("Pixel 7", full.getString("model"))
+
+        // 配对路径：仅全局令牌 + deviceId（签发专用令牌用）
+        val pairing = JSONObject(String(Requests.hello(
+            token = "pair-token", deviceName = "手机",
+            deviceId = "uuid-2", model = "Mi 13")))
+        assertEquals("pair-token", pairing.getString("token"))
+        assertEquals("uuid-2", pairing.getString("deviceId"))
+        assertFalse(pairing.has("deviceToken"))
+    }
+
+    @Test
+    fun helloLegacySignatureUnchanged() {
+        val legacy = JSONObject(String(Requests.hello("tk", "phone")))
+        assertEquals("hello", legacy.getString("op"))
+        assertEquals("tk", legacy.getString("token"))
+        assertEquals("phone", legacy.getString("deviceName"))
+        assertFalse(legacy.has("deviceId"))
+        assertFalse(legacy.has("deviceToken"))
+    }
+
+    @Test
+    fun helloAckParsesDeviceTokenAndMacModel() {
+        val ack = ServerResponse.parse(
+            ("""{"op":"hello-ack","ok":true,"protocol":1,"serverName":"Mac","mock":false,""" +
+             "\"deviceToken\":\"dt-1\",\"macModel\":\"MacBookPro16,1\"}").toByteArray())
+        assertTrue(ack is ServerResponse.HelloAck)
+        assertEquals("dt-1", (ack as ServerResponse.HelloAck).deviceToken)
+        assertEquals("MacBookPro16,1", ack.macModel)
+
+        // 老 Mac 端：无这两个字段 → null
+        val old = ServerResponse.parse(
+            """{"op":"hello-ack","ok":true,"protocol":1,"serverName":"Mac","mock":false}""".toByteArray())
+        assertTrue(old is ServerResponse.HelloAck)
+        assertNull((old as ServerResponse.HelloAck).deviceToken)
+        assertNull(old.macModel)
+    }
+
+    @Test
+    fun savedMacCodecRoundTrip() {
+        val items = listOf(
+            SavedMac(host = "192.168.1.5", port = 9700, name = "张三的Mac",
+                     deviceToken = "tok-1", macModel = "MacBookPro16,1", lastSeenMs = 200L),
+            SavedMac(host = "10.0.0.2", port = 9730, name = "工作室Mac",
+                     deviceToken = "tok-2", lastSeenMs = 100L),
+        )
+        val json = SavedMac.listToJson(items)
+        val back = SavedMac.listFromJson(json)
+        assertEquals(items.sortedByDescending { it.lastSeenMs }, back, "往返应等值且按时间降序")
+
+        // 坏输入容错：整串非法 → 空；单个元素缺字段 → 跳过该元素
+        assertEquals(emptyList(), SavedMac.listFromJson("不是JSON"))
+        assertEquals(1, SavedMac.listFromJson(
+            """[{"host":"h","port":1,"deviceToken":"t"},{"host":"x"}]""").size)
+
+        // 删除语义 = 过滤后重编码
+        val afterDelete = back.filterNot { it.host == "192.168.1.5" && it.port == 9700 }
+        assertEquals("tok-2", SavedMac.listFromJson(SavedMac.listToJson(afterDelete)).single().deviceToken)
     }
 }

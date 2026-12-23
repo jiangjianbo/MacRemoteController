@@ -45,6 +45,7 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
 
         menu.addItem(self.menuItem("配对二维码…", action: #selector(showQRWindow)))
         menu.addItem(self.menuItem("手机扫码下载 APK…", action: #selector(showDownloadQR)))
+        menu.addItem(self.menuItem("配对设备…", action: #selector(showDevices)))
         captureToggleItem = menuItem(captureToggleTitle(), action: #selector(toggleCapture))
         menu.addItem(captureToggleItem!)
         loginToggleItem = menuItem(loginToggleTitle(), action: #selector(toggleLoginItem))
@@ -80,11 +81,8 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
 
     @objc func toggleCapture() {
         runtime.settings.captureEnabled.toggle()
-        if runtime.settings.captureEnabled {
-            runtime.capture.startIfNeeded()
-        } else {
-            runtime.capture.stop()
-        }
+        // 统一走订阅者门控重算：暂停则立即停；继续则仅当有订阅者时恢复
+        runtime.capture.refresh()
     }
 
     @objc func toggleLoginItem() {
@@ -153,6 +151,113 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
         window.contentView = container
         window.isReleasedWhenClosed = false
         return window
+    }
+
+    // MARK: 配对设备列表（T43 设备记忆：查看/删除/信任）
+
+    private var devicesWindow: NSWindow?
+    private var devicesTableView: NSTableView?
+    private var trustedHeaderItem: NSMenuItem?
+
+    @objc func showDevices() {
+        let window = devicesWindow ?? makeDevicesWindow()
+        devicesWindow = window
+        reloadDevicesTable()
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func makeDevicesWindow() -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 380),
+                              styleMask: [.titled, .closable],
+                              backing: .buffered, defer: false)
+        window.title = "配对设备"
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 380))
+
+        // 说明行
+        let hint = NSTextField(wrappingLabelWithString:"")
+        hint.frame = NSRect(x: 20, y: 330, width: 580, height: 36)
+        hint.isEditable = false
+        hint.stringValue = "扫码配对成功的手机会记录在这里。删除后该手机需重新扫码才能连接；"
+            + "信任标记用于标识常用设备。"
+        container.addSubview(hint)
+
+        // 设备表
+        let table = NSTableView()
+        table.headerView = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 580, height: 24))
+        let colDevice = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("device"))
+        colDevice.title = "设备"
+        colDevice.width = 240
+        let colLast = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("last"))
+        colLast.title = "上次连接"
+        colLast.width = 250
+        let colTrust = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("trust"))
+        colTrust.title = "信任"
+        colTrust.width = 80
+        table.addTableColumn(colDevice)
+        table.addTableColumn(colLast)
+        table.addTableColumn(colTrust)
+        table.usesAlternatingRowBackgroundColors = true
+        table.allowsColumnReordering = false
+        table.rowHeight = 28
+        let scroll = NSScrollView(frame: NSRect(x: 20, y: 88, width: 580, height: 236))
+        scroll.hasVerticalScroller = true
+        scroll.documentView = table
+        container.addSubview(scroll)
+
+        // 操作按钮
+        let trustBtn = NSButton(title: "信任/取消信任", target: self, action: #selector(toggleDeviceTrust))
+        trustBtn.frame = NSRect(x: 20, y: 36, width: 140, height: 32)
+        let deleteBtn = NSButton(title: "删除", target: self, action: #selector(deleteDevice))
+        deleteBtn.frame = NSRect(x: 170, y: 36, width: 100, height: 32)
+        let refreshBtn = NSButton(title: "刷新", target: self, action: #selector(reloadDevicesTable))
+        refreshBtn.frame = NSRect(x: 500, y: 36, width: 100, height: 32)
+        container.addSubview(trustBtn)
+        container.addSubview(deleteBtn)
+        container.addSubview(refreshBtn)
+
+        table.dataSource = self
+        table.delegate = self
+        devicesTableView = table
+        window.contentView = container
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
+    /// 当前目录快照（表数据源与按钮操作共用同一份，避免竞态错位）。
+    private var devicesSnapshot: [PairedDevice] = []
+
+    @objc func reloadDevicesTable() {
+        devicesSnapshot = runtime.devices.all()
+        devicesTableView?.reloadData()
+    }
+
+    private var selectedDevice: PairedDevice? {
+        guard let table = devicesTableView, table.selectedRow >= 0,
+              table.selectedRow < devicesSnapshot.count else { return nil }
+        return devicesSnapshot[table.selectedRow]
+    }
+
+    @objc func toggleDeviceTrust() {
+        guard let d = selectedDevice else { return }
+        runtime.devices.setTrusted(id: d.id, trusted: !d.trusted)
+        Log.i("设备 \(d.name) 信任标记 → \(!d.trusted)")
+        reloadDevicesTable()
+    }
+
+    @objc func deleteDevice() {
+        guard let d = selectedDevice else { return }
+        let alert = NSAlert()
+        alert.messageText = "删除设备 \(d.name)？"
+        alert.informativeText = "删除后该手机的专用令牌被撤销，需重新扫码配对才能连接。"
+        alert.addButton(withTitle: "删除")
+        alert.addButton(withTitle: "取消")
+        if alert.runModal() == .alertFirstButtonReturn {
+            runtime.devices.remove(id: d.id)
+            Log.i("已删除配对设备：\(d.name)（令牌已撤销）")
+            reloadDevicesTable()
+        }
     }
 
     // MARK: 手机扫码下载（HTTP 文件分享）
@@ -236,6 +341,38 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
         window.contentView = container
         window.isReleasedWhenClosed = false
         return window
+    }
+}
+
+// MARK: - 设备表数据源/代理（T43）
+
+extension MenuBarController: NSTableViewDataSource, NSTableViewDelegate {
+    public func numberOfRows(in tableView: NSTableView) -> Int { devicesSnapshot.count }
+
+    public func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard row < devicesSnapshot.count else { return nil }
+        let d = devicesSnapshot[row]
+        let cell = tableView.makeView(withIdentifier: NSUserInterfaceItemIdentifier("cell"),
+                                      owner: nil) as? NSTextField
+            ?? NSTextField(labelWithString: "")
+        cell.identifier = NSUserInterfaceItemIdentifier("cell")
+        cell.lineBreakMode = .byTruncatingTail
+        switch tableColumn?.identifier.rawValue {
+        case "device":
+            let model = d.model.isEmpty ? "未知型号" : d.model
+            let mark = d.trusted ? "✓ " : ""
+            cell.stringValue = "\(mark)\(d.name)\n\(model)"
+        case "last":
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MM-dd HH:mm"
+            let host = d.lastHost.isEmpty ? "-" : d.lastHost
+            cell.stringValue = "\(host)\n\(formatter.string(from: d.lastSeen))"
+        case "trust":
+            cell.stringValue = d.trusted ? "✓" : "—"
+        default:
+            cell.stringValue = ""
+        }
+        return cell
     }
 }
 

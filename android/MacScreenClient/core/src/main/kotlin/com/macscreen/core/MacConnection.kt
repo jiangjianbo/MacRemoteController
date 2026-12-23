@@ -90,11 +90,16 @@ class MacConnection(private val transport: Transport) {
 
     /** 阻塞连接并完成 hello 鉴权。失败抛 IOException/SecurityException。 */
     fun connect(host: String, port: Int, token: String, deviceName: String,
-                listener: MacConnectionListener, timeoutMs: Int = 5000): ServerResponse.HelloAck {
+                listener: MacConnectionListener, timeoutMs: Int = 5000,
+                deviceId: String? = null, deviceToken: String? = null,
+                model: String? = null): ServerResponse.HelloAck {
         synchronized(lock) {
             if (connected) throw IllegalStateException("已连接")
             transport.open(host, port, timeoutMs)
-            transport.write(ProtocolFrame.json(Requests.hello(token, deviceName)).encoded())
+            transport.write(ProtocolFrame.json(
+                Requests.hello(token = token, deviceName = deviceName,
+                               deviceId = deviceId, deviceToken = deviceToken,
+                               model = model)).encoded())
 
             // 同步等待 hello-ack / error / 断开（复用同一解码器，多余帧缓存）
             var ack: ServerResponse.HelloAck? = null

@@ -44,6 +44,16 @@ public struct Request {
     public var maxWidth: Int? { int("maxWidth") }
     public var enabled: Bool? { bool("enabled") }
     public var video: Bool? { bool("video") }
+    /// 观看者是否前台活跃（false = 退后台保订阅降帧）。
+    public var active: Bool? { bool("active") }
+    /// 手机视口宽度提示（px），Mac 按 min(设置 maxWidth, 视口) 缩放。
+    public var viewportW: Int? { int("viewportW") }
+    /// 手机安装级稳定 UUID（T43 设备记忆主键）。
+    public var deviceId: String? { string("deviceId") }
+    /// 设备专用令牌（配对成功后签发，后续免扫码直连用）。
+    public var deviceToken: String? { string("deviceToken") }
+    /// 手机型号（如 "Pixel 7" / "iPhone15,3"）。
+    public var model: String? { string("model") }
     public var submit: Bool? { bool("submit") }
 }
 
@@ -117,9 +127,15 @@ public struct ServerEvent {
         return ServerEvent(d)
     }
 
-    public static func helloAck(serverName: String, protocolVersion: Int, mock: Bool, id: Any?) -> ServerEvent {
-        .make("hello-ack", ["ok": true, "serverName": serverName,
-                            "protocol": protocolVersion, "mock": mock], id: id)
+    /// hello-ack。deviceToken 非 nil 时为本次配对签发/确认的专用令牌（手机端保存后
+    /// 可免扫码直连）；macModel 为本机型号（手机列表显示用）。
+    public static func helloAck(serverName: String, protocolVersion: Int, mock: Bool, id: Any?,
+                                deviceToken: String? = nil, macModel: String? = nil) -> ServerEvent {
+        var extra: [String: Any] = ["ok": true, "serverName": serverName,
+                                    "protocol": protocolVersion, "mock": mock]
+        if let t = deviceToken, !t.isEmpty { extra["deviceToken"] = t }
+        if let m = macModel, !m.isEmpty { extra["macModel"] = m }
+        return .make("hello-ack", extra, id: id)
     }
 
     public static func error(code: String, message: String, id: Any?) -> ServerEvent {

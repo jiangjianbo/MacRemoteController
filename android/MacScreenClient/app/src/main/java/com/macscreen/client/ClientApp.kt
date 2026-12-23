@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import com.macscreen.core.MacConnection
+import com.macscreen.core.SavedMac
 import com.macscreen.core.voice.CloudTranscriberConfig
 
 /** 全局状态：连接单例 + 设置。 */
@@ -61,6 +62,38 @@ class AppSettings(private val prefs: SharedPreferences) {
     var deviceName: String
         get() = prefs.getString("deviceName", android.os.Build.MODEL ?: "phone") ?: "phone"
         set(v) { prefs.edit().putString("deviceName", v).apply() }
+
+    /** 安装级稳定 UUID（T43：Mac 端设备目录主键），首次访问生成后不变。 */
+    val deviceId: String
+        get() {
+            var id = prefs.getString("deviceId", null)
+            if (id == null) {
+                id = java.util.UUID.randomUUID().toString()
+                prefs.edit().putString("deviceId", id).apply()
+            }
+            return id
+        }
+
+    /** 专用令牌（Mac 签发，免扫码直连用）。 */
+    var deviceToken: String
+        get() = prefs.getString("deviceToken", "") ?: ""
+        set(v) { prefs.edit().putString("deviceToken", v).apply() }
+
+    /** 已连接电脑列表（T43）：读取（JSON → 列表）。 */
+    fun savedMacs(): List<SavedMac> =
+        SavedMac.listFromJson(prefs.getString("savedMacs", "") ?: "")
+
+    /** 保存电脑记录：按 host:port 去重更新（不存在则新增）。 */
+    fun saveMac(record: SavedMac) {
+        val rest = savedMacs().filterNot { it.host == record.host && it.port == record.port }
+        prefs.edit().putString("savedMacs", SavedMac.listToJson(rest + record)).apply()
+    }
+
+    /** 删除电脑记录。 */
+    fun removeMac(host: String, port: Int) {
+        val rest = savedMacs().filterNot { it.host == host && it.port == port }
+        prefs.edit().putString("savedMacs", SavedMac.listToJson(rest)).apply()
+    }
 
     /** 语音引擎：local（本地 SpeechRecognizer）或 cloud（云端大模型转写）。 */
     var voiceEngine: String

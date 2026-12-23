@@ -12,6 +12,8 @@ public final class AgentServer {
     private let tokenStore: TokenStore
     private let router: CommandRouter
     private let registry: SessionRegistry
+    private let devices: DeviceDirectory?
+    private let macModel: String
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "macscreen.server")
 
@@ -21,7 +23,9 @@ public final class AgentServer {
                 tokenStore: TokenStore,
                 router: CommandRouter,
                 registry: SessionRegistry,
-                enableBonjour: Bool = true) {
+                enableBonjour: Bool = true,
+                devices: DeviceDirectory? = nil,
+                macModel: String = "") {
         self.port = port
         self.serviceName = serverName
         self.lanGuard = lanGuard
@@ -29,6 +33,8 @@ public final class AgentServer {
         self.router = router
         self.registry = registry
         self.enableBonjour = enableBonjour
+        self.devices = devices
+        self.macModel = macModel
     }
 
     public func start() throws {
@@ -98,7 +104,9 @@ public final class AgentServer {
                               tokenStore: tokenStore,
                               lanGuard: lanGuard,
                               router: router,
-                              registry: registry)
+                              registry: registry,
+                              devices: devices,
+                              macModel: macModel)
         registry.add(session)
         session.start()
     }

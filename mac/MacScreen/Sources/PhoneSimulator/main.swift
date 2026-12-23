@@ -192,6 +192,34 @@ if args.badToken {
     sim.finish()
 }
 
+// T43 配对→免扫码重连场景（独立于 full 流程）
+if args.scenario == "pair-reconnect" {
+    // 第一次连接：全局令牌配对（带 deviceId）→ Mac 签发专用令牌
+    sim.send(["op": "hello", "token": args.token, "deviceName": "PhoneSimulator",
+              "deviceId": "sim-device-001", "model": "PhoneSimulator", "id": 1])
+    let ack1 = sim.waitFor(op: "hello-ack", timeout: 5)
+    let issued = ack1?["deviceToken"] as? String ?? ""
+    sim.check("配对成功且签发专用令牌",
+              (ack1?["ok"] as? Bool) == true && !issued.isEmpty,
+              detail: "\(String(describing: ack1))")
+    sim.connection.close()
+    _ = sim.waitForClose(timeout: 4)
+
+    // 第二次连接：专用令牌直连（不带全局 token）→ 免扫码
+    let sim2 = Simulator(host: args.host, port: args.port)
+    sim2.start()
+    guard sim2.waitReady(timeout: 5) else {
+        print("FAIL：直连连接超时")
+        exit(1)
+    }
+    sim2.send(["op": "hello", "deviceToken": issued, "deviceId": "sim-device-001",
+               "deviceName": "PhoneSimulator", "model": "PhoneSimulator", "id": 2])
+    let ack2 = sim2.waitFor(op: "hello-ack", timeout: 5)
+    sim2.check("专用令牌免扫码直连成功", (ack2?["ok"] as? Bool) == true,
+               detail: "\(String(describing: ack2))")
+    sim2.finish()
+}
+
 guard !args.token.isEmpty else {
     print("FAIL：缺少 token")
     exit(1)

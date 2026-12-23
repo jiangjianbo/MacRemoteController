@@ -71,18 +71,23 @@
 
 JSON 控制消息（UTF-8，均为单层对象，请求带 `op`，响应带 `op`；请求可带 `id`，响应原样带回）：
 
-手机→Mac：`hello{token,deviceName}`(必须第一条)、`ping`、`get-status`、`subscribe{video}`、
+手机→Mac：`hello{token,deviceName,deviceId?,deviceToken?,model?}`(必须第一条；deviceId 为手机安装级 UUID，首次配对成功后 Mac 按 deviceId 登记设备并签发专用 deviceToken 回传；后续 hello 只带 deviceToken 即可免扫码直连，同时刷新设备目录的 lastSeen/lastHost；token 与 deviceToken 至少其一)、`ping`、`get-status`、`subscribe{video,active?,viewportW?}`
+(active=false=退后台保订阅降帧；viewportW=手机视口宽px，Mac按min(设置,视口)缩放)、
 `set-capture{enabled?,fps?,quality?,maxWidth?}`、`list-windows`、`activate-window{windowId}`、
 `mouse{action: click|double|right|down|move|drag|up, x, y}`(x,y 为 0~1 归一化坐标)、
 `scroll{dx,dy}`、`type-text{text,submit?}`、`press-key{key,modifiers?}`。
 
-Mac→手机：`hello-ack{ok,protocol,serverName,mock}`、`error{code,message}`、`pong`、
+Mac→手机：`hello-ack{ok,protocol,serverName,mock,deviceToken?,macModel?}`(deviceToken/macModel 仅在配对签发/支持设备记忆时下发，老客户端无此字段)、`error{code,message}`、`pong`、
 `status{...}`、`windows{list:[{id,title,appName,x,y,w,h,onScreen}]}`、
 `screen-info{width,height,pixelWidth,pixelHeight,fps,quality,maxWidth,mock}`、
 `capture-state{enabled,permission,mock}`、`ok{action,echo?}`。
 
 安全：连接建立后 5 秒内必须通过 `hello` 鉴权（token 为 32 位 hex，由 Mac 端生成，QR 下发）；
 仅允许同网段/回环连接（见 `LANGuard`），公网地址一律拒绝；45 秒无消息断开。
+设备信任（T43）：配对即信任并登记到设备目录；电脑端为每台手机保存上次令牌与生效时间。
+直连授权 = 双要素（deviceId + 上次令牌成对匹配，单纯 id 无论信任与否都不能直连）；
+非信任设备令牌有效期 30 天（直连成功自动续期），过期后直连被拒，须重新扫码恢复；
+受信任设备的令牌过期不影响直连；菜单栏关闭信任 = 取消过期豁免；删除设备 = 撤销令牌。
 
 ## 5. 测试策略
 

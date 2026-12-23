@@ -10,6 +10,10 @@ final class MacClient {
         let protocolVersion: Int
         let serverName: String
         let mock: Bool
+        /// 配对签发的专用令牌（T43 免扫码直连用；老 Mac 端为 nil）
+        let deviceToken: String?
+        /// Mac 型号（T43 列表展示用）
+        let macModel: String?
     }
 
     enum ConnectError: Error, LocalizedError {
@@ -43,7 +47,9 @@ final class MacClient {
 
     /// NWConnection 无阻塞读：用信号量在专用等待队列上完成同步握手（对齐 Android 阻塞 connect）。
     func connect(host: String, port: UInt16, token: String, deviceName: String,
-                 timeout: TimeInterval = 5, completion: @escaping (Result<HelloAck, Error>) -> Void) {
+                 timeout: TimeInterval = 5,
+                 deviceId: String? = nil, deviceToken: String? = nil, model: String? = nil,
+                 completion: @escaping (Result<HelloAck, Error>) -> Void) {
         close(reason: nil, notify: false)
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             completion(.failure(ConnectError.badEndpoint))
@@ -82,7 +88,9 @@ final class MacClient {
             switch state {
             case .ready:
                 // 连接即发 hello（必须在读循环前；Mac 端 5s 未收到 hello 会断开）
-                self.sendOnQueue(Requests.hello(token: token, deviceName: deviceName))
+                self.sendOnQueue(Requests.hello(token: token, deviceName: deviceName,
+                                                deviceId: deviceId, deviceToken: deviceToken,
+                                                model: model))
                 self.receiveLoop(onHandshakeEvent: { dict in
                     // 握手阶段事件过滤（queue 上回调）
                     guard !handshakeFinished() else { return false }   // false = 交给常规回调
@@ -91,7 +99,9 @@ final class MacClient {
                         let ack = HelloAck(ok: dict["ok"] as? Bool ?? false,
                                            protocolVersion: dict["protocol"] as? Int ?? 1,
                                            serverName: dict["serverName"] as? String ?? "Mac",
-                                           mock: dict["mock"] as? Bool ?? false)
+                                           mock: dict["mock"] as? Bool ?? false,
+                                           deviceToken: dict["deviceToken"] as? String,
+                                           macModel: dict["macModel"] as? String)
                         if ack.ok {
                             finish(.success(ack))
                         } else {

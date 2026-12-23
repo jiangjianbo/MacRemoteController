@@ -69,6 +69,22 @@ public enum CaptureError: Error, CustomStringConvertible {
     }
 }
 
+/// 帧去重闸门（纯状态机，可单测）：连续相同签名只放行第一帧；
+/// nil 签名（采样失败）放行并复位，避免失败后误吞后续变化。
+struct FrameDedupGate {
+    private var last: Data?
+
+    mutating func shouldSend(_ signature: Data?) -> Bool {
+        guard let sig = signature else {
+            last = nil
+            return true
+        }
+        if sig == last { return false }
+        last = sig
+        return true
+    }
+}
+
 // MARK: - Mock 帧源（CGContext 画测试图案，稳定可断言）
 
 public final class MockFrameSource: FrameSource {
@@ -150,13 +166,18 @@ public final class CGSnapshotFrameSource: FrameSource {
     private let fps: Int
     private let quality: Double
     private let maxWidth: Int
+    /// 是否启用帧去重（前台活跃时 true；后台保活必须 false，见 CaptureController）。
+    private let dedup: Bool
+    /// 帧去重闸门（仅 dedup=true 时使用）。
+    private var dedupGate = FrameDedupGate()
 
-    public init(fps: Int, quality: Double, maxWidth: Int,
+    public init(fps: Int, quality: Double, maxWidth: Int, dedup: Bool = true,
                 displayID: CGDirectDisplayID = CGMainDisplayID()) {
         self.displayID = displayID
         self.fps = fps
         self.quality = quality
         self.maxWidth = maxWidth
+        self.dedup = dedup
         let bounds = CGDisplayBounds(displayID)
         let pw = maxWidth > 0 ? maxWidth : Int(bounds.width)
         let ph = max(1, Int((bounds.height * (Double(pw) / max(bounds.width, 1))).rounded()))
@@ -185,8 +206,25 @@ public final class CGSnapshotFrameSource: FrameSource {
         running = false
     }
 
+    /// 64×64 灰度缩略签名（纯函数可测）。同屏内容两次采样一致 → 判定画面未变。
+    /// 灰度+低分辨率可能漏掉极小变化（如纯光标移动），代价是少发一帧，可接受。
+    static func thumbnailSignature(of image: CGImage) -> Data? {
+        let side = 64
+        guard let ctx = CGContext(data: nil, width: side, height: side,
+                                  bitsPerComponent: 8, bytesPerRow: side,
+                                  space: CGColorSpaceCreateDeviceGray(),
+                                  bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        ctx.interpolationQuality = .low
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let buf = ctx.data else { return nil }
+        return Data(bytes: buf, count: side * side)
+    }
+
     private func produceFrame() {
         guard let image = CGDisplayCreateImage(displayID) else { return }
+        // 画面未变：直接跳过缩放与 JPEG 编码（闲置/静态画面 CPU 趋近 0）。
+        // 仅前台活跃启用；后台保活模式逐帧照发（心跳语义，喂空闲看门狗）。
+        if dedup, !dedupGate.shouldSend(Self.thumbnailSignature(of: image)) { return }
         guard let jpeg = JPEGEncoder.encode(image, quality: quality, maxWidth: maxWidth) else { return }
         onFrame?(jpeg)
     }

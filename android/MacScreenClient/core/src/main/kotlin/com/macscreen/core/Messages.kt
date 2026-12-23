@@ -48,6 +48,10 @@ sealed class ServerResponse {
     data class HelloAck(
         val ok: Boolean, val protocolVersion: Int,
         val serverName: String, val mock: Boolean,
+        /** 配对签发的专用令牌（T43，免扫码直连用；老 Mac 端为 null）。 */
+        val deviceToken: String? = null,
+        /** Mac 型号（T43，手机列表展示用）。 */
+        val macModel: String? = null,
     ) : ServerResponse() { override val op get() = "hello-ack" }
 
     data class Error(val code: String, val message: String) : ServerResponse() { override val op get() = "error" }
@@ -81,6 +85,8 @@ sealed class ServerResponse {
                     protocolVersion = obj.optInt("protocol", 0),
                     serverName = obj.optString("serverName", ""),
                     mock = obj.optBoolean("mock", false),
+                    deviceToken = obj.optString("deviceToken", "").ifEmpty { null },
+                    macModel = obj.optString("macModel", "").ifEmpty { null },
                 )
                 "error" -> Error(obj.optString("code", ""), obj.optString("message", ""))
                 "pong" -> Pong()
@@ -106,16 +112,41 @@ sealed class ServerResponse {
 
 /** 请求构造器（手机 → Mac）。 */
 object Requests {
-    fun hello(token: String, deviceName: String): ByteArray =
-        JSONObject().put("op", "hello").put("token", token).put("deviceName", deviceName)
-            .toString().toByteArray()
+    /**
+     * hello 握手（T43 设备记忆）。
+     * - token：扫码配对拿到的全局令牌（首次配对路径）；deviceToken 直连路径可不传。
+     * - deviceId：手机安装级稳定 UUID（Mac 端目录主键）；deviceToken：配对时签发的
+     *   专用令牌（保存后免扫码直连）；model：手机型号（Mac 列表展示）。
+     * 老签名 hello(token, deviceName) 行为不变。
+     */
+    fun hello(token: String? = null, deviceName: String,
+              deviceId: String? = null, deviceToken: String? = null,
+              model: String? = null): ByteArray {
+        val o = JSONObject().put("op", "hello")
+        if (!token.isNullOrEmpty()) o.put("token", token)
+        o.put("deviceName", deviceName)
+        if (!deviceId.isNullOrEmpty()) o.put("deviceId", deviceId)
+        if (!deviceToken.isNullOrEmpty()) o.put("deviceToken", deviceToken)
+        if (!model.isNullOrEmpty()) o.put("model", model)
+        return o.toString().toByteArray()
+    }
 
     fun ping(): ByteArray = JSONObject().put("op", "ping").toString().toByteArray()
 
     fun getStatus(): ByteArray = JSONObject().put("op", "get-status").toString().toByteArray()
 
-    fun subscribe(video: Boolean): ByteArray =
-        JSONObject().put("op", "subscribe").put("video", video).toString().toByteArray()
+    /**
+     * 订阅视频帧。
+     * @param active 画面是否在前台活跃：退后台传 false（不退订！Mac 降到 1fps 保活，
+     *               回前台免重连）；默认 true。
+     * @param viewportW 手机视口宽度 px：Mac 按 min(设置 maxWidth, 视口) 缩放省带宽。
+     */
+    fun subscribe(video: Boolean, active: Boolean = true, viewportW: Int? = null): ByteArray {
+        val o = JSONObject().put("op", "subscribe").put("video", video)
+        if (!active) o.put("active", false)
+        if (viewportW != null && viewportW > 0) o.put("viewportW", viewportW)
+        return o.toString().toByteArray()
+    }
 
     fun setCapture(enabled: Boolean? = null, fps: Int? = null, quality: Double? = null, maxWidth: Int? = null): ByteArray {
         val o = JSONObject().put("op", "set-capture")

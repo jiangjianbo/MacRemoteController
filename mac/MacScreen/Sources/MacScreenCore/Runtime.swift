@@ -71,6 +71,8 @@ public final class AgentRuntime {
     /// 手机扫码下载服务（HTTP，端口 = 主端口 + 1）；--no-fileshare 时为 nil。
     public let fileShare: FileShareServer?
     public let loginItem: LoginItemManager
+    /// 已配对设备目录（T43 设备记忆：列表/删除/信任）。
+    public let devices: DeviceDirectory
 
     public init(config: LaunchConfig = LaunchConfig(),
                 settings: SettingsStore = UserDefaultsSettingsStore(),
@@ -91,13 +93,16 @@ public final class AgentRuntime {
                                     settings: settings,
                                     serverName: settings.serverName,
                                     echoInputs: config.mockInput)
+        self.devices = UserDefaultsDeviceDirectory()
         self.server = AgentServer(port: settings.port,
                                   serverName: settings.serverName,
                                   lanGuard: lanGuard,
                                   tokenStore: tokenStore,
                                   router: router,
                                   registry: registry,
-                                  enableBonjour: !config.noBonjour)
+                                  enableBonjour: !config.noBonjour,
+                                  devices: devices,
+                                  macModel: MacModelReader.model())
         if config.noFileShare {
             self.fileShare = nil
         } else {
@@ -109,6 +114,11 @@ public final class AgentRuntime {
         router.clientsProvider = { [weak registry] in registry?.count() ?? 0 }
         capture.onStateChange = { [weak registry] event in registry?.broadcastEvent(event) }
         capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg) }
+        // 按观看者统计门控捕获：有人看才抓屏编码；全退后台降 idleFps 保活；
+        // 按手机视口缩放分辨率。无人观看时 CPU 归零。
+        registry.onViewersChanged = { [weak capture] stats in
+            capture?.setViewers(stats)
+        }
     }
 
     public func start() {
@@ -118,9 +128,7 @@ public final class AgentRuntime {
             Log.e("服务器启动失败：\(error)")
             exit(2)
         }
-        if settings.captureEnabled {
-            capture.startIfNeeded()
-        }
+        // 捕获不再随启动常开：等手机 subscribe 后由注册表回调自动启停（T42）
         if let fs = fileShare {
             // 默认分享构建产物 APK（找不到则留空，待菜单栏手动选择文件）
             if fs.currentFile == nil,

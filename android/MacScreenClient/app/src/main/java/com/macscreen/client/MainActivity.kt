@@ -25,6 +25,7 @@ class MainActivity : Activity() {
     private lateinit var discovery: NsdDiscovery
     private lateinit var statusText: TextView
     private lateinit var foundContainer: LinearLayout
+    private lateinit var macsContainer: LinearLayout
     private val handler = Handler(Looper.getMainLooper())
     private val foundItems = mutableListOf<NsdDiscovery.Found>()
 
@@ -114,11 +115,69 @@ class MainActivity : Activity() {
         }
         root.addView(qrBtn)
 
+        // 我的电脑（T43）：点按免扫码直连，删除按钮移除记录
+        root.addView(label(getString(R.string.my_macs_section), 14f).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8))
+        })
+        macsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(macsContainer)
+
         val settingsBtn = Button(this).apply { text = getString(R.string.btn_voice_settings) }
         settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         root.addView(settingsBtn)
 
         setContentView(scroll)
+        renderSavedMacs()
+    }
+
+    /** 渲染「我的电脑」列表：每条一行（名称 + host:port + 删除）。 */
+    private fun renderSavedMacs() {
+        macsContainer.removeAllViews()
+        val macs = app.settings.savedMacs()
+        if (macs.isEmpty()) {
+            macsContainer.addView(TextView(this).apply {
+                text = getString(R.string.my_macs_empty)
+                textSize = 12f
+                setTextColor(0xFF888888.toInt())
+                setPadding(0, dp(4), 0, dp(4))
+            })
+            return
+        }
+        for (mac in macs) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val title = buildString {
+                if (mac.name.isNotEmpty()) append(mac.name)
+                if (mac.macModel.isNotEmpty()) {
+                    append(if (isEmpty()) "" else "（")
+                    append(mac.macModel)
+                    append("）")
+                }
+                if (isNotEmpty()) append("\n")
+                append("${mac.host}:${mac.port}")
+            }
+            val btn = Button(this).apply {
+                text = title
+                isAllCaps = false
+                setOnClickListener {
+                    app.settings.host = mac.host
+                    app.settings.port = mac.port
+                    app.settings.token = ""  // 专用令牌路径，无需全局配对令牌
+                    openScreen()
+                }
+            }
+            row.addView(btn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val del = Button(this).apply {
+                text = getString(R.string.my_macs_delete)
+                setOnClickListener {
+                    app.settings.removeMac(mac.host, mac.port)
+                    renderSavedMacs()
+                    toast(getString(R.string.my_macs_deleted))
+                }
+            }
+            row.addView(del, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            macsContainer.addView(row)
+        }
     }
 
     private fun fillForm() {

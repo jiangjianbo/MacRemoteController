@@ -12,6 +12,8 @@
 
 /* Connect page */
 "section_discovered" = "Discovered on LAN";
+"section_my_macs" = "My computers";
+"my_macs_empty" = "No computers yet — pair once via QR, then reconnect without scanning.";
 "section_manual" = "Manual connect";
 "status_line" = "Status";
 "status_idle" = "Idle";

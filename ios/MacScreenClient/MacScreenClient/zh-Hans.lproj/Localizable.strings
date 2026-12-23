@@ -12,6 +12,8 @@
 
 /* Connect page */
 "section_discovered" = "局域网内发现";
+"section_my_macs" = "我的电脑";
+"my_macs_empty" = "还没有记录——扫码配对一次，之后免扫码直接重连。";
 "section_manual" = "手动连接";
 "status_line" = "状态";
 "status_idle" = "待连接";

@@ -62,6 +62,8 @@ final class SessionTests: XCTestCase {
         router = CommandRouter(windowService: windows, injector: injector, capture: capture,
                                settings: settings, serverName: "TestMac", echoInputs: true)
         registry = SessionRegistry()
+        // 与 Runtime 相同的接线：观看者统计驱动捕获门控/降帧/缩放
+        registry.onViewersChanged = { [weak capture] stats in capture?.setViewers(stats) }
         tokenStore = InMemoryTokenStore(token: "goodtoken")
         lanGuard = LANGuard(provider: { LocalInterfaces(
             v4: [IPv4Subnet(address: "192.168.1.10", prefix: 24)!],
@@ -138,6 +140,94 @@ final class SessionTests: XCTestCase {
         conn.close()
     }
 
+    /// 轮询等待跨队列异步生效（注册表回调在 registry queue 上执行）。
+    private func waitUntilTrue(_ message: String, timeout: TimeInterval = 2,
+                               _ cond: @escaping () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !cond() && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        XCTAssertTrue(cond(), message)
+    }
+
+    /// 完整复刻 Runtime.init 的双向接线拓扑（曾因只接单向漏过死锁）。
+    /// 死锁环：registry queue 同步回调 → setViewers → startIfNeeded → emitState
+    /// → broadcastEvent → queue.sync 回注册表队列。本测试把两条边都接上，
+    /// 断言状态事件与帧流都能走通、断开后捕获自停。
+    func testRuntimeWiringFullCycleNoDeadlock() throws {
+        // 捕获 → 注册表两条回调（生产接线），与 setUp 里的注册表 → 捕获合成完整环
+        capture.onStateChange = { [weak registry] event in registry?.broadcastEvent(event) }
+        capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg) }
+        defer {
+            capture.onStateChange = nil
+            capture.onFrame = nil
+        }
+
+        let (session, conn) = makeSession()
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true])!.encoded())
+        runOnSessionQueue(session) {}
+
+        // emitState 路径：capture-state 应经 broadcastEvent 送达会话
+        waitUntilTrue("应经广播链收到 capture-state") {
+            conn.sentEvents().contains { $0["op"] as? String == "capture-state" }
+        }
+        // broadcastVideo 路径：帧应送达会话
+        waitUntilTrue("应经广播链收到视频帧") { conn.sentJpegFrames() >= 1 }
+        XCTAssertTrue(capture.isRunning)
+
+        // 断开 → 订阅归零 → 捕获自动停止
+        conn.close()
+        waitUntilTrue("断开后捕获应自动停止") { !self.capture.isRunning }
+    }
+
+    /// 注册表层回归：观看者回调里 queue.sync 回注册表队列不得死锁。
+    /// （旧实现在注册表队列上同步调回调，正是 e2e 全挂的根因；若回归，
+    /// 本测试 expectation 超时失败而非永久卡死。）
+    func testViewerNotifyDoesNotSyncBackOnRegistryQueue() {
+        let freshRegistry = SessionRegistry()
+        freshRegistry.onViewersChanged = { [weak freshRegistry] _ in
+            // 模拟 capture.setViewers → emitState 的回环：queue.sync 回注册表
+            freshRegistry?.broadcastEvent(.pong(id: nil))
+        }
+        let conn = FakeConnection()
+        let stub = Session(connection: conn, tokenStore: InMemoryTokenStore(),
+                           lanGuard: lanGuard, router: router, registry: freshRegistry)
+        let done = expectation(description: "add→notify→回调回环不死锁")
+        DispatchQueue.global().async {
+            freshRegistry.add(stub)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { done.fulfill() }
+        }
+        wait(for: [done], timeout: 3)
+    }
+
+    /// 订阅链路端到端：subscribe 带 active/viewportW → 注册表统计 → 捕获降帧/缩放。
+    func testBackgroundViewerThrottlesFpsAndViewportScales() throws {
+        let (session, conn) = makeSession()
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
+                                                 "viewportW": 720])!.encoded())
+        runOnSessionQueue(session) {}
+        waitUntilTrue("订阅后应自动启动") { self.capture.isRunning }
+        waitUntilTrue("应按手机视口缩放") { self.capture.currentInfo().maxWidth == 720 }
+        XCTAssertEqual(capture.currentInfo().fps, settings.fps, "前台应全帧率")
+
+        // 退后台不退订：降帧保活
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
+                                                 "active": false])!.encoded())
+        runOnSessionQueue(session) {}
+        waitUntilTrue("退后台应降帧") { self.capture.currentInfo().fps == self.capture.idleFps }
+        XCTAssertTrue(capture.isRunning, "后台保活不应停止捕获")
+
+        // 回前台恢复全帧率与新视口
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
+                                                 "active": true, "viewportW": 1080])!.encoded())
+        runOnSessionQueue(session) {}
+        waitUntilTrue("回前台应恢复全帧率") { self.capture.currentInfo().fps == self.settings.fps }
+        XCTAssertEqual(capture.currentInfo().maxWidth, 1080)
+
+        capture.stop()
+        conn.close()
+    }
+
     func testVideoSubscriptionAndBroadcast() throws {
         let (session, conn) = makeSession()
         conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
@@ -192,5 +282,407 @@ final class SessionTests: XCTestCase {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { exp.fulfill() }
         wait(for: [exp], timeout: 2)
         XCTAssertEqual(registry.count(), 0, "关闭后会话应从注册表移除")
+    }
+}
+
+// MARK: - T42 注册表聚合（ViewerStats）
+
+extension SessionTests {
+    /// 在独立注册表上构造会话（不触碰 setUp 的全局接线）。
+    private func makeSession(on registry: SessionRegistry) -> (Session, FakeConnection) {
+        let conn = FakeConnection()
+        let session = Session(connection: conn, tokenStore: tokenStore,
+                              lanGuard: lanGuard, router: router, registry: registry)
+        registry.add(session)
+        session.start()
+        return (session, conn)
+    }
+
+    /// 多会话聚合：subscribers 计数、anyActive 取 OR、minWidth 取 min。
+    func testViewerStatsAggregateAcrossSessions() {
+        let fresh = SessionRegistry()
+        var stats: [ViewerStats] = []
+        fresh.onViewersChanged = { stats.append($0) }
+
+        let (s1, c1) = makeSession(on: fresh)
+        let (s2, c2) = makeSession(on: fresh)
+        for c in [c1, c2] {
+            c.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        }
+        c1.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
+                                               "active": true, "viewportW": 1080])!.encoded())
+        waitUntilTrue("应统计到 1 个活跃订阅") { stats.last == ViewerStats(subscribers: 1, anyActive: true, minWidth: 1080) }
+
+        c2.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
+                                               "active": false, "viewportW": 720])!.encoded())
+        waitUntilTrue("聚合应取 OR/min") {
+            stats.last == ViewerStats(subscribers: 2, anyActive: true, minWidth: 720)
+        }
+
+        // s1 退订 → 只剩 s2（后台）
+        c1.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": false])!.encoded())
+        waitUntilTrue("退订后应只剩后台订阅") {
+            stats.last == ViewerStats(subscribers: 1, anyActive: false, minWidth: 720)
+        }
+        _ = s1; _ = s2
+        fresh.onViewersChanged = nil
+    }
+
+    /// 已关闭会话不计入统计；stats 未变化不重复回调。
+    func testViewerStatsExcludeClosedAndSkipNoop() {
+        let fresh = SessionRegistry()
+        var calls = 0
+        var last: ViewerStats?
+        fresh.onViewersChanged = { calls += 1; last = $0 }
+
+        let (session, conn) = makeSession(on: fresh)
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true])!.encoded())
+        waitUntilTrue("首次订阅应回调") { calls >= 1 && last?.subscribers == 1 }
+
+        let before = calls
+        // 未变化的事件（hello 无关订阅）不应再回调
+        conn.simulateInbound(ProtocolFrame.json(["op": "ping"])!.encoded())
+        let exp = expectation(description: "noop 静默")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { exp.fulfill() }
+        wait(for: [exp], timeout: 2)
+        XCTAssertEqual(calls, before, "stats 未变不应重复回调")
+
+        // 关闭 → 订阅归零 → 回调一次
+        conn.close()
+        waitUntilTrue("关闭后应回调归零") { last?.subscribers == 0 }
+    }
+}
+
+// MARK: - T42 六大实机场景的单元级等价物
+
+extension SessionTests {
+    /// 接好 Runtime 同款双向接线的辅助（场景测试都基于它）。
+    private func wireFullRuntime() {
+        registry.onViewersChanged = { [weak capture] stats in capture?.setViewers(stats) }
+        capture.onStateChange = { [weak registry] event in registry?.broadcastEvent(event) }
+        capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg) }
+    }
+
+    private func helloAndSubscribe(_ conn: FakeConnection,
+                                   extra: [String: Any] = [:]) {
+        var sub: [String: Any] = ["op": "subscribe", "video": true]
+        sub.merge(extra) { _, new in new }
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken"])!.encoded())
+        conn.simulateInbound(ProtocolFrame.json(sub)!.encoded())
+    }
+
+    /// 场景2：连接后退后台（active=false）——降帧心跳必须持续外发喂看门狗，
+    /// 空闲超过原阈值也不得掉线（这是「回前台免重连」承诺的根基）。
+    func testScenario2BackgroundHeartbeatKeepsSessionAlive() throws {
+        wireFullRuntime()
+        let (session, conn) = makeSession()
+        session.idleTimeout = 0.8   // 加速看门狗（生产默认 45s）
+        helloAndSubscribe(conn, extra: ["active": false])
+        runOnSessionQueue(session) {}
+        waitUntilTrue("后台应降帧运行") { self.capture.currentInfo().fps == self.capture.idleFps }
+
+        // 等待 > 2× 看门狗阈值：期间心跳帧应持续外发，会话不得被掐
+        let exp = expectation(description: "等待 2.5s")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) { exp.fulfill() }
+        wait(for: [exp], timeout: 4)
+
+        XCTAssertFalse(session.isClosed, "后台保活心跳应喂住看门狗，不掉线")
+        XCTAssertEqual(session.state, .active)
+        let frames = conn.sentJpegFrames()
+        XCTAssertGreaterThanOrEqual(frames, 1, "后台期间应收到 1fps 心跳帧")
+        capture.stop()
+        conn.close()
+    }
+
+    /// 场景4：放大是客户端本地行为（T34：不发 Mac）。协议层等价物 =
+    /// 回前台重发相同 subscribe 报文必须幂等：不重复回调、不重启捕获、状态不漂移。
+    func testScenario4DuplicateSubscribeIsIdempotent() {
+        let fresh = SessionRegistry()
+        var calls = 0
+        fresh.onViewersChanged = { _ in calls += 1 }
+        let (session, conn) = makeSession(on: fresh)
+        helloAndSubscribe(conn, extra: ["active": false, "viewportW": 720])
+        runOnSessionQueue(session) {}
+        waitUntilTrue("首次订阅生效") { calls >= 1 }
+
+        let before = calls
+        // 模拟回前台/重发：报文重复到达
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
+                                                 "active": false, "viewportW": 720])!.encoded())
+        runOnSessionQueue(session) {}
+        let exp = expectation(description: "静默窗口")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { exp.fulfill() }
+        wait(for: [exp], timeout: 2)
+        XCTAssertEqual(calls, before, "重复订阅 stats 未变不应重复回调")
+        XCTAssertEqual(session.viewportWidth, 720)
+        XCTAssertTrue(session.wantsVideo)
+        fresh.onViewersChanged = nil
+    }
+
+    /// 场景5：后台被杀（内核发 FIN）→ 捕获自停；重启重连（新会话同 token）
+    /// → 订阅后捕获自愈。断言「杀→停」与「重连→恢复」两段。
+    func testScenario5KillThenReconnectRecoversCapture() throws {
+        wireFullRuntime()
+        let (s1, c1) = makeSession()
+        s1.idleTimeout = 30
+        helloAndSubscribe(c1, extra: ["active": false])
+        runOnSessionQueue(s1) {}
+        waitUntilTrue("后台订阅应启动捕获") { self.capture.isRunning }
+
+        // 进程被杀：内核关闭 socket → FIN
+        c1.close()
+        waitUntilTrue("杀掉后捕获应自停") { !self.capture.isRunning }
+
+        // 重启重连：新会话（同 token）
+        let (s2, c2) = makeSession()
+        helloAndSubscribe(c2, extra: ["active": true, "viewportW": 1080])
+        runOnSessionQueue(s2) {}
+        waitUntilTrue("重连订阅后捕获应自愈") { self.capture.isRunning }
+        waitUntilTrue("新会话应收到帧") { c2.sentJpegFrames() >= 1 }
+        XCTAssertEqual(self.capture.currentInfo().maxWidth, 1080)
+        capture.stop()
+        c2.close()
+    }
+
+    /// 场景6：骤断网（无 FIN）——发送积压超限后帧被丢、lastActivity 停止刷新，
+    /// 空闲看门狗应掐掉僵尸会话并联动停止捕获（不留 45min 空转）。
+    func testScenario6AbruptDropBacklogTriggersWatchdogAndStopsCapture() {
+        wireFullRuntime()
+        let (session, conn) = makeSession()
+        session.idleTimeout = 0.6   // 加速看门狗
+        helloAndSubscribe(conn)
+        runOnSessionQueue(session) {}
+        waitUntilTrue("订阅应启动捕获") { self.capture.isRunning }
+
+        // 模拟网络骤断：对端收不走，发送积压堆积到背压上限
+        conn.sendBacklog = registry.videoBacklogLimit
+        let framesBefore = conn.sentJpegFrames()
+
+        let exp = expectation(description: "等待看门狗")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { exp.fulfill() }
+        wait(for: [exp], timeout: 4)
+
+        XCTAssertTrue(session.isClosed, "积压超限 → 无活跃信号 → 看门狗应掐掉僵尸会话")
+        waitUntilTrue("捕获应联动停止") { !self.capture.isRunning }
+        XCTAssertLessThanOrEqual(conn.sentJpegFrames(), framesBefore + 1,
+                                 "积压超限后不应继续向死连接推帧")
+    }
+}
+
+// MARK: - T43 设备记忆（配对签发 / 免扫码直连 / 撤销拒绝 / 老客户端兼容）
+
+extension SessionTests {
+    /// 构造带设备目录的会话（Runtime 同款装配）。
+    private func makeSession(devices: DeviceDirectory) -> (Session, FakeConnection) {
+        let conn = FakeConnection()
+        conn.peerAddress = "192.168.1.55:5000"
+        let session = Session(connection: conn, tokenStore: tokenStore,
+                              lanGuard: lanGuard, router: router, registry: registry,
+                              devices: devices, macModel: "MacBookPro16,1")
+        registry.add(session)
+        session.start()
+        return (session, conn)
+    }
+
+    private func ackEvent(_ conn: FakeConnection) -> [String: Any]? {
+        conn.sentEvents().first { $0["op"] as? String == "hello-ack" }
+    }
+
+    /// 场景1：扫码配对（全局令牌 + deviceId）→ ack 带专用令牌与本机型号，目录登记。
+    func testPairedHelloIssuesDeviceToken() {
+        let dir = InMemoryDeviceDirectory()
+        let (session, conn) = makeSession(devices: dir)
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken",
+                                                 "deviceName": "张三的手机",
+                                                 "deviceId": "phone-uuid-1",
+                                                 "model": "Pixel 7"])!.encoded())
+        runOnSessionQueue(session) {}
+
+        let ack = ackEvent(conn)
+        XCTAssertEqual(ack?["ok"] as? Bool, true)
+        let issued = ack?["deviceToken"] as? String
+        XCTAssertNotNil(issued, "配对成功应签发专用令牌")
+        XCTAssertEqual(ack?["macModel"] as? String, "MacBookPro16,1")
+        let d = dir.device(id: "phone-uuid-1")
+        XCTAssertEqual(d?.token, issued)
+        XCTAssertEqual(d?.name, "张三的手机")
+        XCTAssertEqual(d?.model, "Pixel 7")
+        XCTAssertEqual(d?.platform, "Android")
+        XCTAssertEqual(d?.lastHost, "192.168.1.55")
+        XCTAssertNotNil(d?.lastSeen, "登记应含上次连接时间")
+        XCTAssertNotNil(d?.firstSeen, "登记应含首次配对时间")
+        XCTAssertEqual(d?.trusted, true, "配对即恢复信任")
+        XCTAssertEqual(d?.lastToken, issued, "电脑端应保存该手机的上次令牌")
+        XCTAssertFalse(d!.tokenExpired(), "配对应刷新令牌生效时间（新周期）")
+        conn.close()
+    }
+
+    /// 场景2：登记过的手机有历史记录可看——直连刷新 lastSeen/lastHost，firstSeen 保留。
+    /// 场景3：受信任设备持专用令牌再次连接 → 免扫码直连成功。
+    func testDeviceTokenReconnectWithoutPairing() throws {
+        let dir = InMemoryDeviceDirectory()
+        let d0 = dir.registerOrUpdate(id: "phone-uuid-2", name: "旧名", model: "Pixel 7",
+                                      platform: "Android", host: "10.0.0.1")
+        dir.setTrusted(id: "phone-uuid-2", trusted: true)
+        let firstSeen = dir.device(id: "phone-uuid-2")?.firstSeen
+        try Thread.sleep(forTimeInterval: 0.05) // 保证 lastSeen 可见推进
+
+        let (session, conn) = makeSession(devices: dir)
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d0.token,
+                                                 "deviceName": "新名",
+                                                 "deviceId": "phone-uuid-2"])!.encoded())
+        runOnSessionQueue(session) {}
+
+        XCTAssertEqual(ackEvent(conn)?["ok"] as? Bool, true, "受信任设备应免扫码直连成功")
+        XCTAssertFalse(session.isClosed)
+        XCTAssertEqual(dir.device(id: "phone-uuid-2")?.lastHost, "192.168.1.55",
+                       "直连应刷新上次连接地址")
+        XCTAssertEqual(dir.device(id: "phone-uuid-2")?.name, "新名")
+        XCTAssertEqual(dir.device(id: "phone-uuid-2")?.firstSeen, firstSeen,
+                       "历史记录的首次配对时间应保留")
+        XCTAssertEqual(dir.device(id: "phone-uuid-2")?.token, d0.token, "直连不得换发令牌")
+        conn.close()
+    }
+
+    /// 场景4（直连授权流，按用户推演）：
+    /// 非信任+有效令牌 → 通过；令牌过期后直连（非信任）→ 拒绝；
+    /// 重新扫码 → 恢复信任；受信任设备的过期令牌直连 → 通过；
+    /// 单纯 deviceId（无令牌）无论信任与否都不能直连；id+错误令牌 → 拒绝。
+    func testDirectConnectAuthorizationFlow() throws {
+        let dir = InMemoryDeviceDirectory()
+
+        // ① 非信任 + 有效令牌直连 → 通过
+        let d0 = dir.registerOrUpdate(id: "phone-uuid-4", name: "a", model: "Pixel 7",
+                                      platform: "Android", host: "10.0.0.9")
+        XCTAssertEqual(d0.trusted, false, "新登记默认非信任")
+        XCTAssertEqual(d0.lastToken, d0.token, "签发时保存上次令牌")
+        let (session1, conn1) = makeSession(devices: dir)
+        conn1.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d0.token,
+                                                  "deviceId": "phone-uuid-4",
+                                                  "deviceName": "a"])!.encoded())
+        runOnSessionQueue(session1) {}
+        XCTAssertEqual(ackEvent(conn1)?["ok"] as? Bool, true,
+                       "非信任设备持有效令牌应可直连")
+        conn1.close()
+
+        // ② 令牌过期（拨回 31 天前）后直连（仍非信任）→ 拒绝
+        dir.renewToken(id: "phone-uuid-4", at: Date().addingTimeInterval(-31 * 86400))
+        let (session2, conn2) = makeSession(devices: dir)
+        conn2.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d0.token,
+                                                  "deviceId": "phone-uuid-4",
+                                                  "deviceName": "a"])!.encoded())
+        runOnSessionQueue(session2) {}
+        let events2 = conn2.sentEvents()
+        XCTAssertTrue(events2.contains { $0["op"] as? String == "error" },
+                      "非信任设备令牌过期后直连必须被拒")
+        XCTAssertNil(events2.first { $0["op"] as? String == "hello-ack" })
+        XCTAssertTrue(session2.isClosed, "过期被拒应断开")
+        conn2.close()
+
+        // ③ 重新扫码配对 → 恢复信任 + 令牌续期（确定性签发不换发）
+        let (session3, conn3) = makeSession(devices: dir)
+        conn3.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken",
+                                                  "deviceName": "a",
+                                                  "deviceId": "phone-uuid-4",
+                                                  "model": "Pixel 7"])!.encoded())
+        runOnSessionQueue(session3) {}
+        XCTAssertEqual(ackEvent(conn3)?["ok"] as? Bool, true, "重新扫码应配对成功")
+        let afterRePair = dir.device(id: "phone-uuid-4")
+        XCTAssertEqual(afterRePair?.trusted, true, "重新扫码应恢复信任")
+        XCTAssertEqual(afterRePair?.token, d0.token, "重新配对不得换发令牌")
+        XCTAssertFalse(afterRePair!.tokenExpired(), "重新配对应刷新令牌生效时间")
+        conn3.close()
+
+        // ④ 设置为信任手机后，令牌过期直连 → 通过（信任豁免过期）
+        dir.renewToken(id: "phone-uuid-4", at: Date().addingTimeInterval(-31 * 86400))
+        XCTAssertTrue(dir.device(id: "phone-uuid-4")!.tokenExpired())
+        let (session4, conn4) = makeSession(devices: dir)
+        conn4.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d0.token,
+                                                  "deviceId": "phone-uuid-4",
+                                                  "deviceName": "a"])!.encoded())
+        runOnSessionQueue(session4) {}
+        XCTAssertEqual(ackEvent(conn4)?["ok"] as? Bool, true,
+                       "受信任设备的过期令牌仍应可直连")
+        XCTAssertFalse(dir.device(id: "phone-uuid-4")!.tokenExpired(),
+                       "直连成功应活跃续期")
+        conn4.close()
+
+        // ⑤ 单纯 deviceId（无令牌、无全局令牌）→ 拒绝（无论信任与否）
+        let (session5, conn5) = makeSession(devices: dir)
+        conn5.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceId": "phone-uuid-4",
+                                                  "deviceName": "a"])!.encoded())
+        runOnSessionQueue(session5) {}
+        let events5 = conn5.sentEvents()
+        XCTAssertNil(events5.first { $0["op"] as? String == "hello-ack" },
+                     "单纯手机 id 不能直连")
+        XCTAssertTrue(events5.contains { $0["op"] as? String == "error" })
+        XCTAssertTrue(session5.isClosed)
+        conn5.close()
+
+        // ⑥ deviceId + 错误令牌 → 拒绝（id 与上次令牌必须成对匹配）
+        let (session6, conn6) = makeSession(devices: dir)
+        conn6.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceId": "phone-uuid-4",
+                                                  "deviceToken": "deadbeef\(String(repeating: "0", count: 24))",
+                                                  "deviceName": "a"])!.encoded())
+        runOnSessionQueue(session6) {}
+        let events6 = conn6.sentEvents()
+        XCTAssertNil(events6.first { $0["op"] as? String == "hello-ack" },
+                     "id 与令牌不匹配不能直连")
+        XCTAssertTrue(events6.contains { $0["op"] as? String == "error" })
+        XCTAssertTrue(session6.isClosed)
+        conn6.close()
+    }
+
+    /// 场景5：删除设备（撤销令牌）后用旧专用令牌 → 拒绝。
+    func testRevokedDeviceTokenRejected() {
+        let dir = InMemoryDeviceDirectory()
+        let d = dir.registerOrUpdate(id: "phone-uuid-3", name: "a", model: "", platform: "", host: "h")
+        dir.remove(id: "phone-uuid-3")
+
+        let (session, conn) = makeSession(devices: dir)
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "deviceToken": d.token,
+                                                 "deviceName": "x",
+                                                 "deviceId": "phone-uuid-3"])!.encoded())
+        runOnSessionQueue(session) {}
+
+        let events = conn.sentEvents()
+        XCTAssertTrue(events.contains { $0["op"] as? String == "error" },
+                      "撤销后的专用令牌必须被拒")
+        XCTAssertNil(events.first { $0["op"] as? String == "hello-ack" })
+        XCTAssertTrue(session.isClosed, "鉴权失败应断开")
+    }
+
+    /// 场景6：老客户端 hello（仅全局令牌，无 deviceId）→ 行为不变，不签发专用令牌。
+    func testLegacyHelloWithoutDeviceIdUnchanged() {
+        let dir = InMemoryDeviceDirectory()
+        let (session, conn) = makeSession(devices: dir)
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello", "token": "goodtoken",
+                                                 "deviceName": "旧手机"])!.encoded())
+        runOnSessionQueue(session) {}
+
+        let ack = ackEvent(conn)
+        XCTAssertEqual(ack?["ok"] as? Bool, true)
+        XCTAssertNil(ack?["deviceToken"], "老客户端不应签发专用令牌")
+        XCTAssertTrue(dir.all().isEmpty, "无 deviceId 不得登记目录")
+        conn.close()
+    }
+
+    /// 场景7：伪造专用令牌（无对应设备）→ 拒绝。
+    func testForgedDeviceTokenRejected() {
+        let dir = InMemoryDeviceDirectory()
+        let (session, conn) = makeSession(devices: dir)
+        conn.simulateInbound(ProtocolFrame.json(["op": "hello",
+                                                 "deviceToken": "deadbeef000000000000000000000000",
+                                                 "deviceName": "x",
+                                                 "deviceId": "ghost"])!.encoded())
+        runOnSessionQueue(session) {}
+
+        let events = conn.sentEvents()
+        XCTAssertTrue(events.contains { $0["op"] as? String == "error" },
+                      "伪造专用令牌必须被拒")
+        XCTAssertNil(events.first { $0["op"] as? String == "hello-ack" })
+        XCTAssertTrue(session.isClosed)
+        conn.close()
     }
 }

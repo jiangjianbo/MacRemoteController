@@ -1,20 +1,69 @@
 import Foundation
 
+/// 观看者统计（注册表聚合，驱动捕获门控/降帧/分辨率）。
+public struct ViewerStats: Equatable {
+    /// 订阅视频的会话数（已鉴权且未关闭）。
+    public var subscribers: Int
+    /// 至少一个观看者前台活跃（有人真正在看画面）。
+    public var anyActive: Bool
+    /// 订阅者视口宽度最小值（nil = 无人上报，用 Mac 端设置）。
+    public var minWidth: Int?
+
+    public init(subscribers: Int, anyActive: Bool, minWidth: Int?) {
+        self.subscribers = subscribers
+        self.anyActive = anyActive
+        self.minWidth = minWidth
+    }
+}
+
 /// 会话注册表：集中管理在线会话，负责广播视频帧与事件。
 public final class SessionRegistry {
     private let queue = DispatchQueue(label: "macscreen.registry")
     private var sessions: [Session] = []
     /// 视频背压上限：会话发送积压超过该值则丢帧。
     public var videoBacklogLimit = 3
+    /// 观看者统计变化回调（供捕获控制器门控启停/降帧/缩放）。
+    /// 在注册表队列上同步调用，保证顺序；内部只做幂等 refresh，开销小。
+    public var onViewersChanged: ((ViewerStats) -> Void)?
+    private var lastStats: ViewerStats?
+    /// 回调转发队列：注册表队列上只做快照与去重，回调经此串行异步执行。
+    /// 若直接在注册表队列上同步调回调，capture.refresh → emitState → broadcastEvent
+    /// 会 queue.sync 回注册表队列，构成自死锁（e2e 曾因此整个 agent 卡死）。
+    private let notifyQueue = DispatchQueue(label: "macscreen.registry.notify")
 
     public init() {}
 
     public func add(_ session: Session) {
-        queue.async { self.sessions.append(session) }
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            self.sessions.append(session)
+            self.notifyViewersLocked()
+        }
     }
 
     public func remove(_ session: Session) {
-        queue.async { self.sessions.removeAll { $0 === session } }
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            self.sessions.removeAll { $0 === session }
+            self.notifyViewersLocked()
+        }
+    }
+
+    /// 订阅状态可能变化（手机发 subscribe / 退后台 / 上报视口）时由 Session 调用。
+    func viewersDidChange() {
+        queue.async { [weak self] in self?.notifyViewersLocked() }
+    }
+
+    /// 仅在注册表队列上调用（避免重入死锁）。
+    private func notifyViewersLocked() {
+        let subs = sessions.filter { !$0.isClosed && $0.wantsVideo }
+        let stats = ViewerStats(
+            subscribers: subs.count,
+            anyActive: subs.contains { $0.isViewerActive },
+            minWidth: subs.compactMap { $0.viewportWidth }.min())
+        guard stats != lastStats else { return }
+        lastStats = stats
+        notifyQueue.async { [weak self] in self?.onViewersChanged?(stats) }
     }
 
     public func count() -> Int {

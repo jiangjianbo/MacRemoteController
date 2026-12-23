@@ -131,3 +131,37 @@
       排障 7 层记录见操作日志.md（permissions 拆分、macos-14 秒取消、iOS @StateObject
       漏网、SE-0436 NSNumber 桥接、publish 无 git 上下文、macOS runner 排队取消、
       XCTest 多次 fulfill 在 Xcode 16 严格化下崩溃）。
+- [x] T42 无人观看时 Mac 端 CPU 25%~62%（用户反馈：不在工作页也高 CPU）。根因：捕获
+      与订阅者完全解耦——Runtime.start() 只要 captureEnabled 就启动 CGDisplayCreateImage
+      定时快照流，抓 2880×1800 → CPU 缩放 → JPEG 编码后投递给 0 个会话全丢弃；手机退
+      后台不发 subscribe(false)，且每发一帧刷新 lastActivity，45s 空闲看门狗永不触发。
+      修复（按用户两轮修正定案）：①subscribe 增加可选字段 active（退后台不退订只降帧）
+      与 viewportW（手机视口宽，Mac 按 min(设置,视口) 缩放），老客户端完全兼容；
+      ②SessionRegistry 聚合 ViewerStats（订阅数/anyActive/minWidth）经独立 notifyQueue
+      异步回调 CaptureController.setViewers（直接同步调会 queue.sync 回注册表自死锁，
+      e2e 曾全挂）；③refresh() 幂等收敛「总开关 && 订阅者>0」启停 + 参数变化重启；
+      ④全退后台降 idleFps=1 心跳帧保活（帧流喂看门狗，回前台免重连），且该模式禁用
+      帧去重（心跳帧被吞会在深睡下误杀连接）；前台活跃时启用 64×64 灰度签名去重
+      （FrameDedupGate 抽纯结构可测），静态画面 CPU 趋近 0；⑤Runtime.start() 不再
+      无条件启动捕获；⑥Android onPause 发 active=false / onResume 重发订阅+视口；
+      iOS 用前后台通知同构（iOS 13 兼容）。
+      单测覆盖（116 Mac + 40 Android core + 29 iOS CoreLogic 全绿）：门控/降帧/视口
+      钳制/参数重启/set-capture 门控/去重闸门状态机/Registry 多会话聚合（min/OR/closed
+      排除/noop 静默）/Router 字段解析与退订复位/完整 Runtime 双向接线防死锁/六大实机
+      场景（正常连接、切后台心跳保活、回前台恢复、重复订阅幂等、杀进程重连自愈、
+      骤断网积压丢帧看门狗）；死锁与背压两处做过变异验证（退回旧实现测试必拦）。
+      e2e 15 断言全过；dist 已重建。实机实测：零客户端 0.0%（旧 25~44%），
+      退后台保活 0.0%（5 秒 6 帧心跳，~214KB/s）。运行中的旧 agent 需重启生效。
+- [x] T43 双向记忆：①Mac 端记住扫码配对成功的手机（型号/上次连接 IP+时间），菜单栏
+      可查看列表、删除（撤销专用令牌，被删设备必须重新扫码）、设置信任标记；
+      ②手机端记住连过的电脑，列表可直连重连（免扫码）与删除记录。
+      设计：协议新增可选字段 hello{deviceId, deviceToken, model} / hello-ack{deviceToken,
+      macModel}，老客户端完全兼容；首次扫码配对（全局令牌）时 Mac 按 deviceId 注册设备
+      并签发专用 deviceToken（hello-ack 下发），后续 hello 用 deviceToken 直连（刷新
+      lastSeen）；删除设备 = 撤销专用令牌。Mac 菜单栏新增「配对设备…」列表窗口；
+      Android/iOS 新增「我的电脑」列表（点按直连/删除），deviceId 用安装级稳定 UUID。
+      信任语义（收尾修正）：配对即信任；受信任设备可用专用令牌免扫码直连，菜单栏关闭
+      信任后直连被拒（重新扫码恢复信任）；信任标记参与鉴权，不再是纯展示。
+      单测覆盖四场景：①新设备登记（字段+信任状态）②历史记录（lastSeen/lastHost 刷新、
+      firstSeen 保留）③受信任免扫码直连 ④非信任登记设备直连被拒→重扫码恢复（含变异
+      验证：删除信任校验该测试即失败）。

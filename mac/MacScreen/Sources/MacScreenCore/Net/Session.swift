@@ -11,14 +11,37 @@ public final class Session {
 
     public static let protocolVersion = 1
     public static let helloTimeout: TimeInterval = 5
-    public static let idleTimeout: TimeInterval = 45
+    /// 默认空闲超时（秒）。实例可覆写以便单测加速看门狗场景。
+    public static let defaultIdleTimeout: TimeInterval = 45
+    /// 空闲看门狗阈值：活跃 = 入站请求或视频帧外发（退后台保活靠 1fps 心跳帧续命）。
+    public var idleTimeout: TimeInterval = Session.defaultIdleTimeout
 
     public let connection: Connection
     public let queue: DispatchQueue
     public private(set) var state: State = .awaitingHello
     public private(set) var deviceName = "unknown"
-    /// 是否订阅视频帧。
-    public var wantsVideo = false
+    /// 是否订阅视频帧。变化时通知注册表重算观看者统计（触发捕获门控启停）。
+    public var wantsVideo = false {
+        didSet {
+            guard oldValue != wantsVideo else { return }
+            registry.viewersDidChange()
+        }
+    }
+    /// 观看者是否前台活跃。退后台不退订：保持订阅 + Mac 端降到 idleFps 心跳帧，
+    /// 回前台免重连（手机熄屏深睡时 ping 会被推迟，靠帧流喂 Mac 端看门狗）。
+    public var isViewerActive = true {
+        didSet {
+            guard oldValue != isViewerActive else { return }
+            registry.viewersDidChange()
+        }
+    }
+    /// 手机视口宽度提示（px）：Mac 按 min(设置 maxWidth, 视口) 缩放，省带宽与解码内存。
+    public var viewportWidth: Int? {
+        didSet {
+            guard oldValue != viewportWidth else { return }
+            registry.viewersDidChange()
+        }
+    }
     public private(set) var isClosed = false
     public private(set) var connectedAt = Date()
 
@@ -27,6 +50,10 @@ public final class Session {
     private let lanGuard: LANGuard
     private let router: CommandRouter
     private let registry: SessionRegistry
+    /// 已配对设备目录（T43 设备记忆）。nil = 老行为（仅全局令牌，不签发专用令牌）。
+    private let devices: DeviceDirectory?
+    /// 本机型号（hello-ack 带给手机显示）。
+    private let macModel: String
     private var watchdog: DispatchSourceTimer?
     /// 最近活跃时刻（入站请求或视频帧外发都算）——只看屏幕不操作的会话靠视频流续命
     private var lastActivity = Date()
@@ -35,12 +62,16 @@ public final class Session {
                 tokenStore: TokenStore,
                 lanGuard: LANGuard,
                 router: CommandRouter,
-                registry: SessionRegistry) {
+                registry: SessionRegistry,
+                devices: DeviceDirectory? = nil,
+                macModel: String = "") {
         self.connection = connection
         self.tokenStore = tokenStore
         self.lanGuard = lanGuard
         self.router = router
         self.registry = registry
+        self.devices = devices
+        self.macModel = macModel
         self.queue = DispatchQueue(label: "macscreen.session")
     }
 
@@ -75,6 +106,46 @@ public final class Session {
             close(afterDelay: 0.3)
             return
         }
+        let peerHost = Self.host(of: connection.peerAddress)
+
+        // T43 路径 1：设备专用令牌直连（免扫码重连）。
+        // 授权 = 双要素：deviceId + 上次令牌必须同时匹配目录记录；
+        // 放行 = 受信任（令牌过期豁免）或 非信任但令牌未过期；
+        // 非信任 + 过期 → 拒绝（须重新扫码恢复）；单纯 deviceId 无论信任与否都不能直连。
+        if let dt = req.deviceToken, !dt.isEmpty, let dir = devices {
+            let device: PairedDevice?
+            if let did = req.deviceId, !did.isEmpty, let d = dir.device(id: did) {
+                device = (d.lastToken == dt) ? d : nil   // id + 上次令牌必须成对匹配
+            } else {
+                device = dir.device(forToken: dt)        // 兼容：仅令牌反查
+            }
+            guard let device = device else {
+                Log.i("直连令牌不匹配或设备已删除：\(connection.peerAddress)")
+                sendEvent(ServerEvent.error(code: "auth", message: "deviceToken 无效，请重新扫码配对",
+                                            id: req.id))
+                close(afterDelay: 0.3)
+                return
+            }
+            guard device.trusted || !device.tokenExpired() else {
+                Log.i("非信任设备的专用令牌已过期，已拒绝：\(device.name) (\(connection.peerAddress))")
+                sendEvent(ServerEvent.error(code: "auth",
+                                            message: "设备令牌已过期且未被信任，请重新扫码配对",
+                                            id: req.id))
+                close(afterDelay: 0.3)
+                return
+            }
+            deviceName = req.deviceName ?? device.name
+            let refreshed = dir.registerOrUpdate(id: device.id, name: deviceName,
+                                                 model: req.model ?? "",
+                                                 platform: "",  // 空串保留旧值
+                                                 host: peerHost)
+            dir.renewToken(id: device.id, at: Date())   // 活跃续期
+            Log.i("设备直连（\(device.trusted ? "受信任" : "令牌有效")）：\(deviceName) (\(connection.peerAddress))")
+            completeHello(req, deviceToken: refreshed.token)
+            return
+        }
+
+        // 路径 2/3：全局配对令牌（扫码/手动输入）或拒绝
         guard let token = req.token else {
             sendEvent(ServerEvent.error(code: "auth", message: "缺少 token", id: req.id))
             close(afterDelay: 0.3)
@@ -87,18 +158,50 @@ public final class Session {
             return
         }
         deviceName = req.deviceName ?? "phone"
+        // T43：新客户端（带 deviceId）配对成功 → 注册并签发专用令牌；
+        // 重新扫码 = 恢复信任 + 刷新令牌生效时间（新周期）
+        var issued: String?
+        if let dir = devices, let did = req.deviceId, !did.isEmpty {
+            let d = dir.registerOrUpdate(id: did, name: deviceName,
+                                         model: req.model ?? "", platform: platform(of: req),
+                                         host: peerHost)
+            dir.renewToken(id: did, at: Date())
+            dir.setTrusted(id: did, trusted: true)
+            issued = d.token
+            Log.i("设备配对登记：\(deviceName)（\(d.model.isEmpty ? "未知型号" : d.model)，信任：是）")
+        }
+        completeHello(req, deviceToken: issued)
+    }
+
+    /// 统一完成 hello：置活跃态 + 看门狗 + ack/初始事件（ack 按需携带专用令牌）。
+    private func completeHello(_ req: Request, deviceToken: String?) {
         state = .active
         scheduleIdleWatchdog()
         Log.i("设备已连接：\(deviceName) (\(connection.peerAddress))")
         sendEvent(ServerEvent.helloAck(serverName: router.serverName,
                                        protocolVersion: Self.protocolVersion,
                                        mock: router.mockMode,
-                                       id: req.id))
+                                       id: req.id,
+                                       deviceToken: deviceToken,
+                                       macModel: macModel.isEmpty ? nil : macModel))
         sendEvent(ServerEvent.screenInfo(router.capture.currentInfo(), id: req.id))
         sendEvent(ServerEvent.captureState(enabled: router.capture.isRunning,
                                            permission: router.capture.permissionGranted,
                                            mock: router.capture.usingMock,
                                            id: req.id))
+    }
+
+    /// 平台推断：由型号/名称粗分（仅记录展示用，不影响鉴权）。
+    private func platform(of req: Request) -> String {
+        let s = (req.model ?? "") + " " + (req.deviceName ?? "")
+        if s.lowercased().contains("iphone") || s.lowercased().contains("ipad") { return "iOS" }
+        return "Android"
+    }
+
+    /// peerAddress（"host:port"）→ host 部分。
+    static func host(of peer: String) -> String {
+        guard let idx = peer.lastIndex(of: ":") else { return peer }
+        return String(peer[..<idx])
     }
 
     // MARK: - 入站处理
@@ -205,10 +308,10 @@ public final class Session {
     /// 活跃 = 有入站请求，或视频帧在外发（手机只看屏幕不操作时靠视频流续命）。
     private func scheduleIdleWatchdog() {
         let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now() + Self.idleTimeout, repeating: Self.idleTimeout)
+        t.schedule(deadline: .now() + idleTimeout, repeating: idleTimeout)
         t.setEventHandler { [weak self] in
             guard let self = self, self.state == .active else { return }
-            guard Date().timeIntervalSince(self.lastActivity) >= Self.idleTimeout else { return }
+            guard Date().timeIntervalSince(self.lastActivity) >= self.idleTimeout else { return }
             Log.i("空闲超时断开：\(self.deviceName)")
             self.close()
         }

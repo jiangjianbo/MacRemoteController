@@ -35,6 +35,9 @@ echo "==== 正向用例：完整流程 ===="
 echo "==== 反向用例：错误 token 必须被拒 ===="
 "$SIM" --info-file "$ROOT/logs/agent-info.json" --bad-token || FAILED=1
 
+echo "==== T43 用例：配对签发令牌 → 免扫码直连 ===="
+"$SIM" --info-file "$ROOT/logs/agent-info.json" --scenario pair-reconnect || FAILED=1
+
 echo "==== 停止 Agent ===="
 bash "$ROOT/scripts/stop.sh"
 

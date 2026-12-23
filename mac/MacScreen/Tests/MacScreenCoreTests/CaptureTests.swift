@@ -127,14 +127,17 @@ final class CaptureControllerTests: XCTestCase {
         var config = LaunchConfig()
         config.mockCapture = true
         let controller = CaptureController(settings: settings, config: config)
-        controller.startIfNeeded()
+        // 新语义：set-capture 的启停/重启也由观看者门控决定，先给一个前台订阅者
+        controller.setViewers(ViewerStats(subscribers: 1, anyActive: true, minWidth: nil))
+        XCTAssertTrue(controller.isRunning)
 
         let event = controller.update(enabled: nil, fps: 25, quality: 0.9, maxWidth: 800)
         XCTAssertEqual(settings.fps, 25)
         XCTAssertEqual(event.dict["op"] as? String, "capture-state")
         XCTAssertEqual(event.dict["mock"] as? Bool, true)
-        XCTAssertTrue(controller.isRunning, "参数更新后应继续运行")
-        controller.stop()
+        XCTAssertTrue(controller.isRunning, "参数更新后应重启源继续运行")
+        XCTAssertEqual(controller.currentInfo().fps, 25)
+        controller.setViewers(ViewerStats(subscribers: 0, anyActive: true, minWidth: nil))
     }
 
     func testCurrentInfoReflectsSettings() {
@@ -149,5 +152,154 @@ final class CaptureControllerTests: XCTestCase {
         XCTAssertTrue(info.mock)
         XCTAssertEqual(info.widthPts, Double(CGDisplayBounds(CGMainDisplayID()).width))
         controller.stop()
+    }
+}
+
+/// T42 订阅者门控 + 后台降帧 + 手机视口缩放：无人观看不烧 CPU，
+/// 全退后台降 idleFps 保活，分辨率取 min(设置, 手机视口)。
+final class SubscriberGatingTests: XCTestCase {
+    /// Mock 源控制器（不依赖屏幕录制权限，结果确定）。
+    private func makeController(enabled: Bool = true) -> (CaptureController, InMemorySettingsStore) {
+        let settings = InMemorySettingsStore()
+        settings.captureEnabled = enabled
+        var config = LaunchConfig()
+        config.mockCapture = true
+        return (CaptureController(settings: settings, config: config), settings)
+    }
+
+    private func stats(_ subscribers: Int, active: Bool = true, minWidth: Int? = nil) -> ViewerStats {
+        ViewerStats(subscribers: subscribers, anyActive: active, minWidth: minWidth)
+    }
+
+    func testNoSubscriberNoCapture() {
+        let (controller, _) = makeController()
+        controller.refresh()
+        XCTAssertFalse(controller.isRunning, "无订阅者不应启动捕获")
+    }
+
+    func testSubscribeStartsUnsubscribeStops() {
+        let (controller, _) = makeController()
+        controller.setViewers(stats(1))
+        XCTAssertTrue(controller.isRunning, "有订阅者应自动启动捕获")
+        XCTAssertEqual(controller.videoSubscribers, 1)
+        controller.setViewers(stats(0))
+        XCTAssertFalse(controller.isRunning, "订阅者归零应自动停止")
+    }
+
+    func testMasterSwitchOverridesSubscribers() {
+        let (controller, _) = makeController(enabled: false)
+        controller.setViewers(stats(2))
+        XCTAssertFalse(controller.isRunning, "总开关关闭时即使有订阅者也不捕获")
+    }
+
+    func testMenuPauseAndResume() {
+        let (controller, settings) = makeController()
+        controller.setViewers(stats(1))
+        XCTAssertTrue(controller.isRunning)
+        // 菜单栏「暂停投屏」
+        settings.captureEnabled = false
+        controller.refresh()
+        XCTAssertFalse(controller.isRunning, "暂停应立即停止捕获")
+        // 「继续投屏」：有订阅者则恢复
+        settings.captureEnabled = true
+        controller.refresh()
+        XCTAssertTrue(controller.isRunning)
+        controller.setViewers(stats(0))
+    }
+
+    func testSetCaptureStartsOnlyWithSubscriber() {
+        let (controller, _) = makeController(enabled: false)
+        controller.setViewers(stats(1))
+        XCTAssertFalse(controller.isRunning)
+        let on = controller.update(enabled: true, fps: nil, quality: nil, maxWidth: nil)
+        XCTAssertTrue(controller.isRunning, "手机开启捕获且有订阅者应启动")
+        XCTAssertEqual(on.dict["enabled"] as? Bool, true)
+        let off = controller.update(enabled: false, fps: nil, quality: nil, maxWidth: nil)
+        XCTAssertFalse(controller.isRunning, "手机关闭捕获应立即停止")
+        XCTAssertEqual(off.dict["enabled"] as? Bool, false)
+    }
+
+    func testParamChangeRestartsWhileSubscribed() {
+        let (controller, settings) = makeController()
+        controller.setViewers(stats(1))
+        XCTAssertTrue(controller.isRunning)
+        settings.fps = 24
+        controller.refresh()
+        XCTAssertTrue(controller.isRunning, "参数变化应重启源继续运行")
+        XCTAssertEqual(controller.currentInfo().fps, 24)
+        controller.setViewers(stats(0))
+    }
+
+    /// 全部观看者退后台：保持订阅不停止，但帧率压到 idleFps；回前台恢复。
+    func testIdleViewerThrottlesFps() {
+        let (controller, settings) = makeController()
+        settings.fps = 12
+        controller.setViewers(stats(1, active: false))
+        XCTAssertTrue(controller.isRunning, "后台保活不应停止捕获")
+        XCTAssertEqual(controller.currentInfo().fps, controller.idleFps, "退后台应降帧")
+        controller.setViewers(stats(1, active: true))
+        XCTAssertEqual(controller.currentInfo().fps, 12, "回前台应恢复全帧率")
+        controller.setViewers(stats(0))
+    }
+
+    /// 分辨率取 min(用户设置, 手机视口)，视口夹在 [320, 3840]，无人上报用设置值。
+    func testViewportWidthClamps() {
+        let (controller, settings) = makeController()
+        settings.maxWidth = 1280
+        controller.setViewers(stats(1, minWidth: 720))
+        XCTAssertTrue(controller.isRunning)
+        XCTAssertEqual(controller.currentInfo().maxWidth, 720, "应按手机视口缩放")
+        controller.setViewers(stats(1, minWidth: 3840))
+        XCTAssertEqual(controller.currentInfo().maxWidth, 1280, "视口大于设置时用设置值")
+        controller.setViewers(stats(1, minWidth: 100))
+        XCTAssertEqual(controller.currentInfo().maxWidth, 320, "过小视口应夹到下限")
+        controller.setViewers(stats(1, minWidth: nil))
+        XCTAssertEqual(controller.currentInfo().maxWidth, 1280, "无提示回退设置值")
+        controller.setViewers(stats(0))
+    }
+
+    /// 64×64 灰度签名：同画面一致，异画面不同（帧去重依据）。
+    func testThumbnailSignatureStableAndSensitive() {
+        func makeImage(_ white: CGFloat) -> CGImage {
+            let ctx = CGContext(data: nil, width: 200, height: 120, bitsPerComponent: 8,
+                                bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(CGColor(gray: white, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 120))
+            return ctx.makeImage()!
+        }
+        let a1 = CGSnapshotFrameSource.thumbnailSignature(of: makeImage(1.0))
+        let a2 = CGSnapshotFrameSource.thumbnailSignature(of: makeImage(1.0))
+        let b = CGSnapshotFrameSource.thumbnailSignature(of: makeImage(0.0))
+        XCTAssertNotNil(a1)
+        XCTAssertEqual(a1, a2, "同画面签名应一致")
+        XCTAssertNotEqual(a1, b, "不同画面签名应不同")
+        XCTAssertEqual(a1?.count, 64 * 64)
+    }
+}
+
+/// 帧去重闸门状态机（CGSnapshotFrameSource 的判定核心，抽纯结构后可测）。
+final class FrameDedupGateTests: XCTestCase {
+    func testIdenticalSignatureSendsOnlyFirstFrame() {
+        var gate = FrameDedupGate()
+        let sig = Data([1, 2, 3])
+        XCTAssertTrue(gate.shouldSend(sig), "首帧必须放行")
+        XCTAssertFalse(gate.shouldSend(sig), "相同签名应被吞")
+        XCTAssertFalse(gate.shouldSend(sig), "连续相同帧持续被吞")
+    }
+
+    func testChangedSignatureSendsAgain() {
+        var gate = FrameDedupGate()
+        XCTAssertTrue(gate.shouldSend(Data([1])))
+        XCTAssertTrue(gate.shouldSend(Data([2])), "画面变化应放行")
+        XCTAssertFalse(gate.shouldSend(Data([2])), "新画面稳态后继续吞")
+    }
+
+    func testNilSignatureSendsAndResets() {
+        var gate = FrameDedupGate()
+        XCTAssertTrue(gate.shouldSend(Data([7])))
+        XCTAssertTrue(gate.shouldSend(nil), "采样失败应放行兜底帧")
+        XCTAssertTrue(gate.shouldSend(Data([7])), "复位后同签名也应放行（不误吞变化）")
     }
 }

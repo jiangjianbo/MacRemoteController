@@ -31,6 +31,7 @@ import com.macscreen.core.MacConnection
 import com.macscreen.core.MacConnectionListener
 import com.macscreen.core.MouseMapper
 import com.macscreen.core.Requests
+import com.macscreen.core.SavedMac
 import com.macscreen.core.ScreenInfo
 import com.macscreen.core.ServerResponse
 import com.macscreen.core.SocketTransport
@@ -130,16 +131,25 @@ class ScreenActivity : Activity() {
                 statusText.text = getString(R.string.reconnecting)
                 connect()
             }
-        } else if (System.currentTimeMillis() - lastFrameAt > 8_000) {
-            // 连接还在但帧停了（订阅丢失/半掐）：重发订阅恢复画面
-            send(Requests.subscribe(true))
+        } else {
+            // 回前台恢复前台活跃 + 全帧率 + 视口缩放（onPause 已置 active=false，
+            // 幂等重发无害；顺带覆盖旧「8 秒无帧重订阅」的半掐场景）
+            send(Requests.subscribe(true, active = true, viewportW = viewportW()))
         }
     }
 
     override fun onPause() {
         super.onPause()
         resumed = false
+        // 退后台不退订（T42 追加）：active=false 让 Mac 降到 1fps 心跳帧保活，
+        // 回前台 onResume 直接恢复，无需重连；深睡时 ping 被推迟也不怕——帧流
+        // 会持续喂 Mac 端空闲看门狗，连接不会被担。
+        send(Requests.subscribe(true, active = false, viewportW = viewportW()))
     }
+
+    /** 手机短边像素（竖屏宽度）：Mac 端按 min(设置, 视口) 缩放画面，省带宽与解码内存 */
+    private fun viewportW(): Int =
+        minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -475,11 +485,30 @@ class ScreenActivity : Activity() {
             val connection = MacConnection(transport)
             try {
                 app.connection = connection
+                // T43：有专用令牌则免扫码直连，否则用扫码配对的全局令牌
+                val saved = app.settings.savedMacs().firstOrNull {
+                    it.host == app.settings.host && it.port == app.settings.port
+                }
                 val ack = connection.connect(
                     app.settings.host, app.settings.port, app.settings.token,
-                    app.settings.deviceName, listener)
+                    app.settings.deviceName, listener,
+                    deviceId = app.settings.deviceId,
+                    deviceToken = saved?.deviceToken,
+                    model = android.os.Build.MODEL)
+                // 配对成功后持久化专用令牌与电脑记录（下次免扫码）。
+                // 老 Mac 端 ack 无 deviceToken：保留已有记录的令牌，仅刷新时间。
+                val newToken = ack.deviceToken
+                if (newToken != null) {
+                    app.settings.saveMac(SavedMac(
+                        host = app.settings.host, port = app.settings.port,
+                        name = ack.serverName, deviceToken = newToken,
+                        macModel = ack.macModel ?: "",
+                        lastSeenMs = System.currentTimeMillis()))
+                } else if (saved != null) {
+                    app.settings.saveMac(saved.copy(lastSeenMs = System.currentTimeMillis()))
+                }
                 // 订阅必须在连接线程发（Android 禁止主线程做网络写，否则直接崩溃）
-                connection.send(Requests.subscribe(true))
+                connection.send(Requests.subscribe(true, active = true, viewportW = viewportW()))
                 handler.post {
                     connecting = false
                     connected = true

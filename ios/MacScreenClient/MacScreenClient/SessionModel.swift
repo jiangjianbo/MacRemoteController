@@ -17,9 +17,24 @@ final class SessionModel: ObservableObject {
     @Published var zoomed = false
     /// 录音状态（VoiceManager 驱动，覆盖层显示）
     @Published var recording = false
+    /// 观看者是否前台活跃（退后台置 false：不退订，Mac 降到 1fps 保活，回前台免重连）
+    @Published var viewerActive = true
+    /// 已连电脑列表变更计数（驱动 ConnectView「我的电脑」刷新）
+    @Published var savedMacsTick = 0
 
     let client = MacClient()
     let settings = AppSettings.shared
+    /// 已连电脑存储（T43 免扫码直连）
+    let macStore = SavedMacStore(defaults: .standard)
+    /// 安装级稳定 UUID（Mac 端设备目录主键），首次访问生成后不变
+    var deviceId: String {
+        if let id = UserDefaults.standard.string(forKey: "deviceId"), !id.isEmpty { return id }
+        let id = UUID().uuidString
+        UserDefaults.standard.set(id, forKey: "deviceId")
+        return id
+    }
+    /// 手机原生像素宽（nativeBounds 始终竖屏宽度）：订阅时上报，Mac 按 min(设置, 视口) 缩放
+    static let phoneViewportWidth = Int(UIScreen.main.nativeBounds.width)
     private var pingTimer: Timer?
     private var reconnectTimer: Timer?
     private var lastFrameAt = Date.distantPast
@@ -57,7 +72,9 @@ final class SessionModel: ObservableObject {
         let h = host ?? settings.host
         let p = port ?? settings.port
         let t = token ?? settings.token
-        guard !h.isEmpty, p > 0, !t.isEmpty else {
+        // T43：有本机专用令牌可免扫码直连（token 可为空）
+        let saved = macStore.all().first { $0.host == h && $0.port == p }
+        guard !h.isEmpty, p > 0, (!t.isEmpty || !(saved?.deviceToken ?? "").isEmpty) else {
             statusLine = NSLocalizedString("err_missing_pairing", comment: "")
             return
         }
@@ -70,7 +87,9 @@ final class SessionModel: ObservableObject {
         statusLine = NSLocalizedString("connecting", comment: "")
         client.onClosed = { [weak self] reason in self?.handleClosed(reason) }
         client.connect(host: h, port: UInt16(clamping: p), token: t,
-                       deviceName: settings.deviceName) { [weak self] result in
+                       deviceName: settings.deviceName,
+                       deviceId: deviceId, deviceToken: saved?.deviceToken,
+                       model: UIDevice.current.model) { [weak self] result in
             guard let self = self else { return }
             self.connecting = false
             switch result {
@@ -80,11 +99,25 @@ final class SessionModel: ObservableObject {
             case .success(let ack):
                 self.connected = true
                 self.serverMock = ack.mock
+                // T43：配对成功后持久化专用令牌与电脑记录（下次免扫码）。
+                // 老 Mac 端 ack 无 deviceToken：保留已有记录令牌，仅刷新时间。
+                if let newToken = ack.deviceToken, !newToken.isEmpty {
+                    self.macStore.save(SavedMac(host: h, port: p, name: ack.serverName,
+                                                deviceToken: newToken,
+                                                macModel: ack.macModel ?? "",
+                                                lastSeenMs: Date().timeIntervalSince1970 * 1000))
+                } else if let saved = saved {
+                    self.macStore.save(SavedMac(host: saved.host, port: saved.port,
+                                                name: saved.name, deviceToken: saved.deviceToken,
+                                                macModel: saved.macModel,
+                                                lastSeenMs: Date().timeIntervalSince1970 * 1000))
+                }
                 self.statusLine = "\(ack.serverName)" + (ack.mock
                     ? NSLocalizedString("mock_suffix", comment: "") : "")
                 self.inViewer = true
                 // 订阅必须在握手完成后立即发（对齐 Android：连接线程内 subscribe）
-                self.client.send(Requests.subscribe(video: true))
+                self.client.send(Requests.subscribe(video: true, active: self.viewerActive,
+                                                    viewportW: Self.phoneViewportWidth))
                 self.startPing()
                 self.lastFrameAt = Date()
                 if ack.mock {
@@ -94,6 +127,12 @@ final class SessionModel: ObservableObject {
                 if self.e2eMode { self.runE2EScript() }
             }
         }
+    }
+
+    /// 删除一条已连电脑记录（同时刷新列表 UI）
+    func removeSavedMac(host: String, port: Int) {
+        macStore.remove(host: host, port: port)
+        savedMacsTick += 1
     }
 
     func disconnect() {
@@ -121,9 +160,18 @@ final class SessionModel: ObservableObject {
             self?.client.send(Requests.ping())
             // 帧停检测：连接在但 8 秒无帧 → 重发订阅
             if let self = self, self.connected, Date().timeIntervalSince(self.lastFrameAt) > 8 {
-                self.client.send(Requests.subscribe(video: true))
+                self.client.send(Requests.subscribe(video: true, active: self.viewerActive,
+                                                    viewportW: Self.phoneViewportWidth))
             }
         }
+    }
+
+    /// 前后台切换（ScreenViewer 的 willEnterForeground/didEnterBackground 通知调用）。
+    /// 不退订：退后台只降帧保活，回前台恢复全帧率，无需重连。
+    func setViewerActive(_ active: Bool) {
+        viewerActive = active
+        send(Requests.subscribe(video: true, active: active,
+                                viewportW: Self.phoneViewportWidth))
     }
 
     private func stopTimers() {

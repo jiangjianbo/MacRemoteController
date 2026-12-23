@@ -170,6 +170,47 @@ final class CommandRouterTests: XCTestCase {
         XCTAssertEqual(events[0].dict["op"] as? String, "screen-info")
     }
 
+    // MARK: T42 subscribe 扩展字段解析
+
+    /// 老客户端不带 active/viewportW：默认前台活跃、无视口提示（向后兼容）。
+    func testSubscribeDefaultsPreserved() {
+        let session = makeStubSession()
+        _ = router.handle(req("subscribe", ["video": true]), session: session)
+        XCTAssertTrue(session.isViewerActive)
+        XCTAssertNil(session.viewportWidth)
+    }
+
+    /// active=false：退后台保订阅降帧；viewportW 上报生效。
+    func testSubscribeParsesActiveAndViewport() {
+        let session = makeStubSession()
+        _ = router.handle(req("subscribe", ["video": true, "active": false,
+                                            "viewportW": 720]), session: session)
+        XCTAssertFalse(session.isViewerActive)
+        XCTAssertEqual(session.viewportWidth, 720)
+    }
+
+    /// 非法视口（0/负数）忽略，不影响原值。
+    func testSubscribeIgnoresInvalidViewport() {
+        let session = makeStubSession()
+        _ = router.handle(req("subscribe", ["video": true, "viewportW": 720]), session: session)
+        XCTAssertEqual(session.viewportWidth, 720)
+        _ = router.handle(req("subscribe", ["video": true, "viewportW": 0]), session: session)
+        XCTAssertEqual(session.viewportWidth, 720, "非法视口应忽略")
+        _ = router.handle(req("subscribe", ["video": true, "viewportW": -5]), session: session)
+        XCTAssertEqual(session.viewportWidth, 720, "非法视口应忽略")
+    }
+
+    /// 退订必须复位观看状态，避免残留影响下次订阅（如另一台设备接管）。
+    func testUnsubscribeResetsViewerState() {
+        let session = makeStubSession()
+        _ = router.handle(req("subscribe", ["video": true, "active": false,
+                                            "viewportW": 720]), session: session)
+        _ = router.handle(req("subscribe", ["video": false]), session: session)
+        XCTAssertFalse(session.wantsVideo)
+        XCTAssertTrue(session.isViewerActive, "退订应复位前台活跃")
+        XCTAssertNil(session.viewportWidth, "退订应清除视口提示")
+    }
+
     func testSetCaptureUpdatesSettings() {
         settings.captureEnabled = true
         capture.startIfNeeded() // mock

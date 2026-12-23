@@ -195,6 +195,12 @@ final class RequestsTests: XCTestCase {
         XCTAssertEqual(Requests.hello(token: "tk", deviceName: "iPhone")["token"] as? String, "tk")
         XCTAssertEqual(Requests.ping()["op"] as? String, "ping")
         XCTAssertEqual(Requests.subscribe(video: true)["video"] as? Bool, true)
+        // T42：退后台降帧 + 视口缩放字段（可选，老 Mac 端忽略）
+        let sub = Requests.subscribe(video: true, active: false, viewportW: 720)
+        XCTAssertEqual(sub["active"] as? Bool, false)
+        XCTAssertEqual(sub["viewportW"] as? Int, 720)
+        XCTAssertNil(Requests.subscribe(video: true)["active"])
+        XCTAssertNil(Requests.subscribe(video: true)["viewportW"])
         XCTAssertEqual(Requests.listWindows()["op"] as? String, "list-windows")
         XCTAssertEqual(Requests.activateWindow(42)["windowId"] as? Int, 42)
         let m = Requests.mouse(action: "click", nx: 0.5, ny: 0.25)
@@ -281,5 +287,76 @@ final class VoiceCodecTests: XCTestCase {
         XCTAssertEqual(try CloudCodec.parseResponse(Data("纯文本结果".utf8), responseField: nil), "纯文本结果")
         XCTAssertThrowsError(try CloudCodec.parseResponse(Data("{\"other\":1}".utf8), responseField: "text"))
         XCTAssertThrowsError(try CloudCodec.parseResponse(Data("  ".utf8), responseField: "text"))
+    }
+
+    // MARK: - T43 设备记忆（hello 扩展 + SavedMac/SavedMacStore）
+
+    func testHelloCarriesDeviceMemoryFields() {
+        // 直连路径：专用令牌，无全局 token
+        let direct = Requests.hello(token: nil, deviceName: "iPhone",
+                                    deviceId: "uuid-1", deviceToken: "tok-abc", model: "iPhone")
+        XCTAssertEqual(direct["op"] as? String, "hello")
+        XCTAssertNil(direct["token"])
+        XCTAssertEqual(direct["deviceId"] as? String, "uuid-1")
+        XCTAssertEqual(direct["deviceToken"] as? String, "tok-abc")
+        XCTAssertEqual(direct["model"] as? String, "iPhone")
+
+        // 配对路径：全局 token + deviceId（Mac 据此签发专用令牌）
+        let pairing = Requests.hello(token: "pair", deviceName: "iPad",
+                                     deviceId: "uuid-2", model: "iPad")
+        XCTAssertEqual(pairing["token"] as? String, "pair")
+        XCTAssertNil(pairing["deviceToken"])
+
+        // 老语义：仅 token+deviceName
+        let legacy = Requests.hello(token: "tk", deviceName: "phone")
+        XCTAssertNil(legacy["deviceId"])
+        XCTAssertNil(legacy["deviceToken"])
+        XCTAssertNil(legacy["model"])
+
+        // 空串字段不下发
+        let empty = Requests.hello(token: "", deviceName: "x", deviceId: "")
+        XCTAssertNil(empty["token"])
+        XCTAssertNil(empty["deviceId"])
+    }
+
+    func testSavedMacCodecRoundTrip() {
+        let items = [
+            SavedMac(host: "192.168.1.5", port: 9700, name: "Mac1",
+                     deviceToken: "tok-1", macModel: "MacBookPro16,1", lastSeenMs: 200),
+            SavedMac(host: "10.0.0.2", port: 9730, name: "Mac2",
+                     deviceToken: "tok-2", lastSeenMs: 100),
+        ]
+        let data = SavedMac.listToData(items)
+        let back = SavedMac.listFromData(data)
+        XCTAssertEqual(back, items.sorted { $0.lastSeenMs > $1.lastSeenMs }, "往返等值且按时间降序")
+
+        // 非法输入容错
+        XCTAssertEqual(SavedMac.listFromData(Data("not json".utf8)), [])
+        XCTAssertEqual(SavedMac.listFromData(nil), [])
+
+        // 删除 = 过滤后重编码
+        let after = back.filter { !($0.host == "192.168.1.5" && $0.port == 9700) }
+        XCTAssertEqual(SavedMac.listFromData(SavedMac.listToData(after)).first?.deviceToken, "tok-2")
+    }
+
+    func testSavedMacStorePersistAndRemove() {
+        let suite = "test-t43-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        defer { d.removePersistentDomain(forName: suite) }
+        let store = SavedMacStore(defaults: d)
+
+        XCTAssertEqual(store.all().count, 0)
+        store.save(SavedMac(host: "h1", port: 9700, name: "A", deviceToken: "t1"))
+        store.save(SavedMac(host: "h2", port: 9730, name: "B", deviceToken: "t2"))
+        XCTAssertEqual(store.all().count, 2)
+
+        // 同 host+port 再次保存 = 更新（不重复）
+        store.save(SavedMac(host: "h1", port: 9700, name: "A2", deviceToken: "t1-new"))
+        XCTAssertEqual(store.all().count, 2)
+        XCTAssertEqual(store.all().first { $0.host == "h1" }?.deviceToken, "t1-new")
+
+        // 删除
+        store.remove(host: "h1", port: 9700)
+        XCTAssertEqual(store.all().map { $0.deviceToken }, ["t2"])
     }
 }

@@ -193,6 +193,10 @@
       画面停在全屏 Space）；普通应用为活跃方时不拒绝，故单向可用。修复：激活选项加
       .activateIgnoringOtherApps（等价 Cmd-Tab 路径，可离开全屏 Space）；隐藏应用先
       unhide 再激活（activate 不会自动解除隐藏）；README 人工验证清单补全屏双向切换项。
+- [x] T49 全屏模式（用户需求）：投屏页工具栏新增「进入全屏」——隐藏底部输入区/状态条/
+      浮动工具栏，画面右上角浮动「退出全屏」按钮（半透明衬底）；手势（点击/
+      拖动/双指缩放滚动）与投屏行为不变，旋转不丢状态（configChanges 已配）。
+      新增 ic_fullscreen / ic_fullscreen_exit 线框图标；versionCode 5（1.3-t49）。
 - [x] T44 传输加密：①专用令牌 TTL 改 8 小时；②deviceId/token 握手加密——配对密钥
       随二维码下发（macscreen://connect?...&k=<64hex>，QR 为带外信道，密钥不走网络），
       hello / hello-ack 一律 AES-256-GCM 封信封（{"op","enc":"v1","data":base64(12B nonce

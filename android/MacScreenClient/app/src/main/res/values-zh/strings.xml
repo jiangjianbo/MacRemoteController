@@ -48,6 +48,8 @@
     <string name="cd_rotate">横竖屏切换</string>
     <string name="cd_disconnect">断开连接</string>
     <string name="cd_reset_zoom">还原缩放</string>
+    <string name="cd_fullscreen">全屏（隐藏输入框与工具栏）</string>
+    <string name="cd_exit_fullscreen">退出全屏</string>
 
     <string name="win_dialog_title">选择要激活的窗口</string>
     <string name="no_windows">Mac 端没有可见窗口</string>

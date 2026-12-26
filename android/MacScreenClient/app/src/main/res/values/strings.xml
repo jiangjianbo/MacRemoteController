@@ -48,6 +48,8 @@
     <string name="cd_rotate">Rotate screen</string>
     <string name="cd_disconnect">Disconnect</string>
     <string name="cd_reset_zoom">Reset zoom</string>
+    <string name="cd_fullscreen">Fullscreen (hide input and toolbar)</string>
+    <string name="cd_exit_fullscreen">Exit fullscreen</string>
 
     <string name="win_dialog_title">Choose a window to activate</string>
     <string name="no_windows">No visible windows on Mac</string>

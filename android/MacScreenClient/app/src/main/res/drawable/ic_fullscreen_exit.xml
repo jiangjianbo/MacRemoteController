@@ -1,0 +1,8 @@
+<!-- 退出全屏：四角向中心收拢的箭头（缩回窗口） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M4,4L10,10 M10,6V10H6 M20,4L14,10 M14,6V10H18 M20,20L14,14 M14,18V14H18 M4,20L10,14 M10,18V14H6"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.1-t46"   // T46 修复多行编辑暗色/亮色模式下文字隐形；设置→应用 可核对
+        versionCode = 5
+        versionName = "1.3-t49"   // T49 全屏模式（隐藏输入区/工具栏+右上角退出）；设置→应用 可核对
     }
 
     compileOptions {

@@ -1,0 +1,8 @@
+<!-- 进入全屏：四角向外的箭头（放大到边缘） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M4,10V4H10 M10,10L4,4 M20,10V4H14 M14,10L20,4 M20,14V20H14 M14,14L20,20 M4,14V20H10 M10,14L4,20"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

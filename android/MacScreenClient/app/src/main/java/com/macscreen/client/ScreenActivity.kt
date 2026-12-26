@@ -79,6 +79,11 @@ class ScreenActivity : Activity() {
     private var pendingInstallUri: android.net.Uri? = null
     private var awaitingInstallRetry = false
 
+    // T49 全屏模式：隐藏输入区/状态条/浮动工具栏，右上角浮动退出按钮
+    private lateinit var inputBar: LinearLayout
+    private lateinit var exitFullscreenBtn: ImageButton
+    private var fullscreenMode = false
+
     // 语音录音（云端模式）
     private var recorder: AudioRecord? = null
     @Volatile private var recording = false
@@ -229,12 +234,22 @@ class ScreenActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(12); bottomMargin = dp(52) })
 
+        // 右上角退出全屏按钮（T49）：仅全屏模式可见，半透明衬底保证浅色画面上可读
+        exitFullscreenBtn = iconButton(R.drawable.ic_fullscreen_exit, R.string.cd_exit_fullscreen).apply {
+            setBackgroundColor(0x40000000)
+            visibility = View.GONE
+            setOnClickListener { setFullscreenMode(false) }
+        }
+        videoArea.addView(exitFullscreenBtn, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END).apply { topMargin = dp(10); rightMargin = dp(10) })
+
         screenPane.addView(videoArea, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // 底部单行输入区：输入框占大部分面积 + 发送图标按钮
         // 输入条亮色背景与深色文字/图标全部显式定死：不依赖主题（部分 ROM 暗色模式会反色）
-        val inputBar = LinearLayout(this).apply {
+        inputBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(0xFFFFFFFF.toInt())
         }
@@ -330,6 +345,11 @@ class ScreenActivity : Activity() {
                                    else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         toolbarRow.addView(rotateBtn)
+
+        // 进入全屏（T49）：隐藏输入区/工具栏，右上角浮动退出按钮
+        val fullscreenBtn = iconButton(R.drawable.ic_fullscreen, R.string.cd_fullscreen)
+        fullscreenBtn.setOnClickListener { setFullscreenMode(!fullscreenMode) }
+        toolbarRow.addView(fullscreenBtn)
 
         val disconnectBtn = iconButton(R.drawable.ic_link_off, R.string.cd_disconnect)
         disconnectBtn.setOnClickListener { finish() }
@@ -454,6 +474,17 @@ class ScreenActivity : Activity() {
     /** 缩放态才显示「还原」按钮；每次缩放变化后调用。 */
     private fun syncResetButton() {
         resetBtn.visibility = if (videoView.isZoomed) View.VISIBLE else View.GONE
+    }
+
+    // MARK: 全屏模式（T49）
+
+    /** 全屏模式：隐藏输入区/状态条/浮动工具栏，右上角留退出按钮；手势与画面行为不变。 */
+    private fun setFullscreenMode(on: Boolean) {
+        fullscreenMode = on
+        inputBar.visibility = if (on) View.GONE else View.VISIBLE
+        statusText.visibility = if (on) View.GONE else View.VISIBLE
+        toolbarRow.visibility = if (on) View.GONE else View.VISIBLE
+        exitFullscreenBtn.visibility = if (on) View.VISIBLE else View.GONE
     }
 
     /** 录音指示层：大话筒（呼吸动画）+ 状态文字，录音期间显示；点击任意处结束。 */

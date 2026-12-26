@@ -167,6 +167,21 @@
       信任与否都不能直连）；非信任 + 有效令牌直连通过，令牌过期后直连拒绝，重新扫码
       恢复信任并续期；受信任设备令牌过期不影响直连（信任 = 过期豁免）；直连成功自动续期。
       单测 testDirectConnectAuthorizationFlow 覆盖全流程六段，两处变异验证均被拦截。
+- [x] T45 双指滑动滚动：手机投屏画面上双指同向平移 = 控制 Mac 当前窗口内容上下/左右滚动
+      （内容跟手：上滑=内容上移=向下滚）；双指捏合缩放与双指滚动互斥（一次手势内模式锁：
+      中点位移与指距变化谁先超过 slop 谁定型）。配套：Mac 端滚轮注入改像素单位（连续平滑，
+      旧「行」单位整数截断会吞小增量）；协议 scroll{dx,dy} 明确为像素增量语义；
+      Android core 纯逻辑 TwoFingerTracker/MouseMapper.scrollDelta + 单测；iOS 端同构对齐；
+      e2e 增加 scroll 断言；顺带修复双指接管后抬起一指、剩余单指拖动会把 Mac 鼠标
+      卡死的边界 bug（cancel 后 onMove 仍可进入拖动态）。
+- [x] T46 手机端自动更新：Mac 分享的 APK 带 apk-version.json sidecar（build.sh 用 aapt
+      从 APK 提取 versionName/versionCode 生成，随 APK 同落 dist 与 Release 附件）；
+      hello-ack 新增可选字段 apkVersion/apkCode/apkPort（老客户端忽略）下发；
+      Android 端握手后比较版本，发现新版 → 弹一次确认框 + 画面右下角常驻「新版本」
+      胶囊按钮（点击也可下载）：确认后经文件分享服务 GET /file 下载到公共「下载」目录
+      （API 29+ MediaStore.Downloads 免权限，26~28 File+存储权限+FileProvider），
+      完成后自动拉起系统安装器（缺「安装未知应用」授权先跳设置页，返回自动续装）。
+      Manifest 增 REQUEST_INSTALL_PACKAGES / WRITE_EXTERNAL_STORAGE(maxSdk 28) / FileProvider。
 - [x] T44 传输加密：①专用令牌 TTL 改 8 小时；②deviceId/token 握手加密——配对密钥
       随二维码下发（macscreen://connect?...&k=<64hex>，QR 为带外信道，密钥不走网络），
       hello / hello-ack 一律 AES-256-GCM 封信封（{"op","enc":"v1","data":base64(12B nonce

@@ -314,6 +314,16 @@ sim.check("press-key echo 正确",
           (keyEcho?["key"] as? String) == "return" && (keyEcho?["modifiers"] as? [String]) == ["command"],
           detail: "\(String(describing: keyEcho))")
 
+// 7.5 滚动（T45：像素增量语义，echo 回带 dx/dy；dy 负=向上滚/内容下移）
+_ = sim.request("scroll", ["dx": 0, "dy": -120], id: 12)
+let scrollAck = sim.waitFor(op: "ok", timeout: 5)
+let scrollEcho = scrollAck?["echo"] as? [String: Any]
+sim.check("scroll ok 且像素增量回带",
+          (scrollAck?["action"] as? String) == "scroll"
+            && (scrollEcho?["dx"] as? NSNumber)?.doubleValue == 0
+            && (scrollEcho?["dy"] as? NSNumber)?.doubleValue == -120,
+          detail: "\(String(describing: scrollEcho))")
+
 // 8. set-capture 调整帧率
 _ = sim.request("set-capture", ["fps": 5], id: 9)
 let capState = sim.waitFor(op: "capture-state", timeout: 5)

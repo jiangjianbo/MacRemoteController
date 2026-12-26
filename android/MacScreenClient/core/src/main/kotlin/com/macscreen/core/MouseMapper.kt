@@ -77,6 +77,20 @@ object MouseMapper {
         if (localX < 0 || localX > drawW || localY < 0 || localY > drawH) return null
         return (localX / drawW).coerceIn(0.0, 1.0) to (localY / drawH).coerceIn(0.0, 1.0)
     }
+
+    /**
+     * 双指平移增量 → Mac 滚动增量（协议 scroll{dx,dy}，像素）。
+     * 内容跟手：位移取反（手指上滑 dyPx<0 → 内容上移=向下滚 dy>0），并按 letterbox
+     * 比例的倒数放大——手机画面是 Mac 屏幕的缩小视图，放大后内容在手机上视觉跟手。
+     * 图像/视图尺寸未知（<=0）时按 1:1 处理。
+     */
+    fun scrollDelta(viewW: Int, viewH: Int, imgW: Int, imgH: Int,
+                    dxPx: Double, dyPx: Double): Pair<Double, Double> {
+        val fit = if (imgW <= 0 || imgH <= 0 || viewW <= 0 || viewH <= 0) 1.0
+                  else minOf(viewW.toDouble() / imgW, viewH.toDouble() / imgH)
+        val k = 1.0 / fit
+        return (-dxPx * k) to (-dyPx * k)
+    }
 }
 
 /**

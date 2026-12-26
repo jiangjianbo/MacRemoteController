@@ -14,6 +14,8 @@ public final class AgentServer {
     private let registry: SessionRegistry
     private let devices: DeviceDirectory?
     private let macModel: String
+    /// hello-ack 时取 APK 更新信息（T46：Runtime 在文件分享服务就绪后注入）。
+    public var apkUpdateProvider: (() -> ApkUpdateAnnouncement?)?
     private var listener: NWListener?
     private let queue = DispatchQueue(label: "macscreen.server")
 
@@ -107,6 +109,7 @@ public final class AgentServer {
                               registry: registry,
                               devices: devices,
                               macModel: macModel)
+        session.apkUpdateProvider = apkUpdateProvider
         registry.add(session)
         session.start()
     }

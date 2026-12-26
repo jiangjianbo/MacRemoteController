@@ -114,4 +114,19 @@
     <string name="diag_view_app">Inspect app</string>
     <string name="diag_install">Install page</string>
     <string name="diag_fix_set_default">Choose default service</string>
+
+    <!-- T46 APK auto-update -->
+    <string name="update_available">New version %1$s — tap to install</string>
+    <string name="update_install_ready">Downloaded — tap to install</string>
+    <string name="cd_update">Download and install the new version</string>
+    <string name="update_found_title">Update available</string>
+    <string name="update_found_msg">The Mac is sharing a newer app version %1$s (installed: %2$s). Download to Downloads and install now?</string>
+    <string name="update_btn_now">Update now</string>
+    <string name="update_btn_later">Later</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_downloading_pct">Downloading %1$d%%</string>
+    <string name="update_download_done">Saved to Downloads — launching installer…</string>
+    <string name="update_download_failed_fmt">Download failed: %1$s</string>
+    <string name="storage_permission_needed">Storage permission is required to save to Downloads (Android 9 or below)</string>
+    <string name="install_unknown_denied">Allow "Install unknown apps" for this app — installation continues automatically when you return</string>
 </resources>

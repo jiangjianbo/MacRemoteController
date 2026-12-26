@@ -189,3 +189,103 @@ class GestureClassifierTest {
         assertEquals(GestureClassifier.Result.Click, g.onUp(101f, 100f, 150))
     }
 }
+
+class ScrollDeltaTest {
+    // 视图 800x600、图像 1600x1200 → fit=0.5，k=2（letterbox 倒数，内容在手机上视觉跟手）
+    @Test
+    fun swipeUpScrollsDownFollowingFinger() {
+        // 手指上滑 dyPx=-100 → 内容上移=向下滚 dy=+200；右滑 dxPx=50 → 内容右移=向左滚 dx=-100
+        val (dx, dy) = MouseMapper.scrollDelta(800, 600, 1600, 1200, 50.0, -100.0)
+        assertEquals(-100.0, dx, 1e-9)
+        assertEquals(200.0, dy, 1e-9)
+    }
+
+    @Test
+    fun unknownSizeIsOneToOne() {
+        val (dx, dy) = MouseMapper.scrollDelta(0, 0, 0, 0, 30.0, -30.0)
+        assertEquals(-30.0, dx, 1e-9)
+        assertEquals(30.0, dy, 1e-9)
+    }
+}
+
+class TwoFingerTrackerTest {
+    private fun tracker() = TwoFingerTracker(slopPx = 20f)
+
+    @Test
+    fun pureTranslationDecidesScroll() {
+        val t = tracker()
+        t.begin(100f, 100f, 300f, 100f)                    // span=200
+        t.update(140f, 100f, 340f, 100f)                   // 中点 +40，span 不变
+        assertEquals(TwoFingerTracker.Mode.SCROLL, t.current)
+        assertEquals(40f to 0f, t.midDelta())
+    }
+
+    @Test
+    fun purePinchDecidesZoom() {
+        val t = tracker()
+        t.begin(100f, 100f, 300f, 100f)                    // span=200
+        t.update(100f, 100f, 180f, 100f)                   // span=80（-120），中点不动
+        assertEquals(TwoFingerTracker.Mode.ZOOM, t.current)
+        assertEquals(0.4, t.spanRatio(), 1e-6)
+    }
+
+    @Test
+    fun tinyJitterStaysUndecided() {
+        val t = tracker()
+        t.begin(100f, 100f, 300f, 100f)
+        t.update(102f, 101f, 298f, 99f)                    // 中点 ~2px、指距 ~4px
+        t.update(104f, 100f, 296f, 100f)
+        assertEquals(TwoFingerTracker.Mode.UNDECIDED, t.current)
+    }
+
+    @Test
+    fun scrollWinsWhenTranslationDominates() {
+        val t = tracker()
+        t.begin(100f, 100f, 300f, 100f)
+        t.update(105f, 100f, 305f, 100f)                   // 中点 +5，span 不变
+        t.update(120f, 100f, 320f, 100f)                   // 中点再 +15 → move 累计 20
+        assertEquals(TwoFingerTracker.Mode.SCROLL, t.current)
+    }
+
+    @Test
+    fun modeLocksAfterDecision() {
+        val t = tracker()
+        t.begin(100f, 100f, 300f, 100f)
+        t.update(160f, 100f, 360f, 100f)                   // 先平移定型
+        assertEquals(TwoFingerTracker.Mode.SCROLL, t.current)
+        t.update(160f, 100f, 260f, 100f)                   // 再大幅捏合也不转缩放
+        assertEquals(TwoFingerTracker.Mode.SCROLL, t.current)
+    }
+
+    @Test
+    fun zoomLocksAfterDecision() {
+        val t = tracker()
+        t.begin(100f, 100f, 300f, 100f)
+        t.update(100f, 100f, 150f, 100f)                   // 先捏合定型（span-150）
+        assertEquals(TwoFingerTracker.Mode.ZOOM, t.current)
+        t.update(160f, 100f, 360f, 100f)                   // 再大幅平移也不转滚动
+        assertEquals(TwoFingerTracker.Mode.ZOOM, t.current)
+        assertEquals(1.0, t.spanRatio(), 1e-9)             // 360-160=200 → 与初始指距同宽
+    }
+
+    @Test
+    fun endResetsForNextGesture() {
+        val t = tracker()
+        t.begin(100f, 100f, 300f, 100f)
+        t.update(160f, 100f, 360f, 100f)
+        t.end()
+        assertEquals(TwoFingerTracker.Mode.UNDECIDED, t.current)
+        assertEquals(1.0, t.spanRatio(), 1e-9)
+        // 下一手势重新判定
+        t.begin(500f, 500f, 700f, 500f)                    // span=200
+        t.update(480f, 500f, 720f, 500f)                   // 指距 +40 → ZOOM
+        assertEquals(TwoFingerTracker.Mode.ZOOM, t.current)
+    }
+
+    @Test
+    fun updateWithoutBeginIsNoop() {
+        val t = tracker()
+        t.update(0f, 0f, 100f, 100f)
+        assertEquals(TwoFingerTracker.Mode.UNDECIDED, t.current)
+    }
+}

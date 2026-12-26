@@ -83,9 +83,13 @@ deviceToken 至少其一)、`ping`、`get-status`、`subscribe{video,active?,vie
 (active=false=退后台保订阅降帧；viewportW=手机视口宽px，Mac按min(设置,视口)缩放)、
 `set-capture{enabled?,fps?,quality?,maxWidth?}`、`list-windows`、`activate-window{windowId}`、
 `mouse{action: click|double|right|down|move|drag|up, x, y}`(x,y 为 0~1 归一化坐标)、
-`scroll{dx,dy}`、`type-text{text,submit?}`、`press-key{key,modifiers?}`。
+`scroll{dx,dy}`(像素增量，T45：dy>0=向下滚/内容上移、dx>0=向右滚；客户端按画面 fit 逆变换
+实现「内容跟手」，Mac 端以 wheel 像素单位注入)、`type-text{text,submit?}`、`press-key{key,modifiers?}`。
 
-Mac→手机：`hello-ack{ok,protocol,serverName,mock,deviceToken?,macModel?}`(deviceToken/macModel 仅在配对签发/支持设备记忆时下发，老客户端无此字段)、`error{code,message}`、`pong`、
+Mac→手机：`hello-ack{ok,protocol,serverName,mock,deviceToken?,macModel?,apkVersion?,apkCode?,apkPort?}`
+(deviceToken/macModel 仅在配对签发/支持设备记忆时下发；apkVersion/apkCode/apkPort 仅在
+分享的是 APK 且 apk-version.json sidecar 存在时下发——build.sh 构建 APK 时用 aapt 提取
+版本生成 sidecar 文件，T46 手机端据此比较版本提示下载安装，老客户端无这些字段)、`error{code,message}`、`pong`、
 `status{...}`、`windows{list:[{id,title,appName,x,y,w,h,onScreen}]}`、
 `screen-info{width,height,pixelWidth,pixelHeight,fps,quality,maxWidth,mock}`、
 `capture-state{enabled,permission,mock}`、`ok{action,echo?}`。

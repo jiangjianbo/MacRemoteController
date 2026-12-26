@@ -85,11 +85,13 @@ public final class CGEventInjector: InputInjector {
         }
     }
 
+    /// 滚动注入。dx/dy 为像素增量（语义：dy>0=向下滚/内容上移，dx>0=向右滚/内容左移），
+    /// 客户端双指滑动按增量连续发；用 .pixel 单位（行单位整数截断会吞掉小增量，无法平滑跟手）。
     public func scroll(dx: Double, dy: Double, x: Double?, y: Double?) -> Bool {
         if let x = x, let y = y {
             _ = postMove(CGPoint(x: x, y: y))
         }
-        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                   wheel1: Int32(clamping: Int(-dy)),
                                   wheel2: Int32(clamping: Int(dx)), wheel3: 0) else { return false }
         event.post(tap: .cghidEventTap)

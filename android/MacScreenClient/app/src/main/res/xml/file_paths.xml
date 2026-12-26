@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T46：FileProvider 路径。API 26~28 下载到公共下载目录（Environment.getExternalStoragePublicDirectory），
+     29+ 走 MediaStore.Downloads 不经此 provider。 -->
+<paths>
+    <external-path name="downloads" path="Download/" />
+</paths>

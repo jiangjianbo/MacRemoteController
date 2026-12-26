@@ -85,6 +85,18 @@ final class MouseMathTests: XCTestCase {
         XCTAssertEqual(MouseMath.clampPan(viewSize: 800, fitDrawSize: 500, zoom: 1.2, pan: 50), 0, accuracy: 1e-9)
     }
 
+    // 视图 800x600、图像 1600x1200 → fit=0.5，k=2（letterbox 倒数，内容在手机上视觉跟手）
+    func testScrollDeltaFollowsFinger() {
+        // 手指上滑 dyPx=-100 → 内容上移=向下滚 dy=+200；右滑 dxPx=50 → 内容右移=向左滚 dx=-100
+        let d = MouseMath.scrollDelta(viewW: 800, viewH: 600, imgW: 1600, imgH: 1200, dxPx: 50, dyPx: -100)
+        XCTAssertEqual(d.dx, -100, accuracy: 1e-9)
+        XCTAssertEqual(d.dy, 200, accuracy: 1e-9)
+        // 尺寸未知按 1:1
+        let d2 = MouseMath.scrollDelta(viewW: 0, viewH: 0, imgW: 0, imgH: 0, dxPx: 30, dyPx: -30)
+        XCTAssertEqual(d2.dx, -30, accuracy: 1e-9)
+        XCTAssertEqual(d2.dy, 30, accuracy: 1e-9)
+    }
+
     func testAnchoredPanKeepsFocusPointFixed() {
         XCTAssertEqual(MouseMath.anchoredPan(viewSize: 800, imgSize: 800, fitDrawSize: 800,
                                              zoom: 2, focus: 400, imgCoord: 400), 0, accuracy: 1e-9)

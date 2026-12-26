@@ -166,10 +166,42 @@ if [[ -f "$RAW_DBG" ]]; then
   fi
 fi
 
+# T46：用 aapt 提取 APK 版本写 apk-version.json sidecar（Mac 端 hello-ack 更新提示的数据源）。
+# aapt 不可用/解析失败时跳过：无 sidecar → 手机不提示更新（下载功能不受影响，优雅降级）。
+write_apk_version_sidecar() { # $1=apk_path
+  local apk="$1"
+  local sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+  local aapt
+  # 注意本脚本 set -e：探测失败必须 || true 兜底（否则 ls 无匹配/管道非零会静默中断整个构建）
+  aapt="$(ls "$sdk"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1 || true)"
+  if [[ -z "$aapt" ]]; then
+    aapt="$(ls "$sdk"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1 || true)"
+  fi
+  if [[ -z "$aapt" ]]; then
+    echo "提示：未找到 aapt（Android build-tools），跳过 APK 版本 sidecar"
+    return 0
+  fi
+  local badging vname vcode
+  badging="$("$aapt" dump badging "$apk" 2>/dev/null | head -1 || true)"
+  vcode="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")"
+  vname="$(printf '%s' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+  if [[ -z "$vcode" || -z "$vname" ]]; then
+    echo "提示：aapt 未能解析 APK 版本信息，跳过 sidecar"
+    return 0
+  fi
+  printf '{"versionName":"%s","versionCode":%s}\n' "$vname" "$vcode" \
+    > "$(dirname "$apk")/apk-version.json"
+  # 注意：变量后紧跟全角括号时 bash 会把它并入变量名（UTF-8 locale），必须花括号定界
+  echo "apk-version.json ← $(basename "$apk")（versionName=${vname} versionCode=${vcode}）"
+}
+
 APK="$ROOT/android/MacScreenClient/app/build/outputs/apk/debug/app-debug.apk"
 if [[ -f "$APK" ]]; then
   cp "$APK" "$DIST/LAN-Mac-Controller-debug.apk"
   echo "dist/LAN-Mac-Controller-debug.apk  ← android/.../apk/debug/app-debug.apk"
+  # sidecar 写两处（dist 产物旁 + 构建输出旁）：FileShareServer 两个候选位置都能提供更新信息
+  write_apk_version_sidecar "$DIST/LAN-Mac-Controller-debug.apk"
+  write_apk_version_sidecar "$APK"
 else
   echo "提示：无 Android APK（未装 SDK 或未加 --with-android-app）"
 fi

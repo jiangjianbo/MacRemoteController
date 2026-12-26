@@ -54,6 +54,9 @@ public final class Session {
     private let devices: DeviceDirectory?
     /// 本机型号（hello-ack 带给手机显示）。
     private let macModel: String
+    /// hello-ack 时取 APK 更新信息（T46：电脑上有可下载的新版客户端时通知手机）；
+    /// nil / 返回 nil = 不带字段（无 dist 产物或未开文件分享）。
+    public var apkUpdateProvider: (() -> ApkUpdateAnnouncement?)?
     private var watchdog: DispatchSourceTimer?
     /// 最近活跃时刻（入站请求或视频帧外发都算）——只看屏幕不操作的会话靠视频流续命
     private var lastActivity = Date()
@@ -181,12 +184,16 @@ public final class Session {
         state = .active
         scheduleIdleWatchdog()
         Log.i("设备已连接：\(deviceName) (\(connection.peerAddress))")
+        let apk = apkUpdateProvider?()
         let ack = ServerEvent.helloAck(serverName: router.serverName,
                                        protocolVersion: Self.protocolVersion,
                                        mock: router.mockMode,
                                        id: req.id,
                                        deviceToken: deviceToken,
-                                       macModel: macModel.isEmpty ? nil : macModel)
+                                       macModel: macModel.isEmpty ? nil : macModel,
+                                       apkVersion: apk?.versionName,
+                                       apkCode: apk?.versionCode,
+                                       apkPort: apk.map { Int($0.port) })
         if helloEncrypted, let sealed = HelloCipher.seal(ack.dict, pairKey: tokenStore.pairKey) {
             sendEvent(ServerEvent(sealed))
         } else {

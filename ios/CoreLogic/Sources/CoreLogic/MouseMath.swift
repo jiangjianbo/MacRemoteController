@@ -60,6 +60,18 @@ public enum MouseMath {
         if localX < 0 || localX > drawW || localY < 0 || localY > drawH { return nil }
         return ((localX / drawW).clamped(0, 1), (localY / drawH).clamped(0, 1))
     }
+
+    /// 双指平移增量 → Mac 滚动增量（协议 scroll{dx,dy}，像素）。
+    /// 内容跟手：位移取反（手指上滑 dyPx<0 → 内容上移=向下滚 dy>0），并按 letterbox
+    /// 比例的倒数放大（手机画面是 Mac 屏幕的缩小视图）。尺寸未知按 1:1。
+    /// 与 Android core MouseMapper.scrollDelta 算法一致。
+    public static func scrollDelta(viewW: Double, viewH: Double, imgW: Double, imgH: Double,
+                                   dxPx: Double, dyPx: Double) -> (dx: Double, dy: Double) {
+        let fit = (imgW > 0 && imgH > 0 && viewW > 0 && viewH > 0)
+            ? min(viewW / imgW, viewH / imgH) : 1
+        let k = 1.0 / fit
+        return (-dxPx * k, -dyPx * k)
+    }
 }
 
 extension Double {

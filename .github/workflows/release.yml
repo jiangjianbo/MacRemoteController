@@ -57,6 +57,8 @@ jobs:
           zip -ry "../rel/LAN-Mac-Controller-debug-${V}-macos.app.zip" LAN-Mac-Controller-debug.app
           if [[ -f LAN-Mac-Controller-debug.apk ]]; then
             cp LAN-Mac-Controller-debug.apk "../rel/LAN-Mac-Controller-${V}-debug.apk"
+            # T46：APK 版本 sidecar 一并发布（用户与 APK 同放 dist/ 即可启用手机端更新提示）
+            [[ -f apk-version.json ]] && cp apk-version.json "../rel/apk-version.json"
           else
             echo "::warning::APK 缺失（Android :core/:app 步骤结论见 job 明细）"
           fi

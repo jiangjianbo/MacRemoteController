@@ -1,6 +1,32 @@
 import Foundation
 import Network
 
+/// APK 版本信息（来自 APK 同目录的 apk-version.json sidecar，build.sh 归集时用
+/// aapt 提取 versionName/versionCode 写入；无 Android 构建环境时为缺省不提示）。
+public struct ApkVersionInfo: Equatable {
+    public let versionName: String
+    public let versionCode: Int
+
+    public init(versionName: String, versionCode: Int) {
+        self.versionName = versionName
+        self.versionCode = versionCode
+    }
+}
+
+/// hello-ack 下发给手机的 APK 更新通知（nil = 无更新信息；老客户端/老 Mac 相互兼容）。
+public struct ApkUpdateAnnouncement {
+    public let versionName: String
+    public let versionCode: Int
+    /// 文件分享服务端口（手机据此 GET /file 下载 APK）。
+    public let port: UInt16
+
+    public init(versionName: String, versionCode: Int, port: UInt16) {
+        self.versionName = versionName
+        self.versionCode = versionCode
+        self.port = port
+    }
+}
+
 /// 文件分享服务器：极小 HTTP/1.1（仅 GET/HEAD 单路径 `/file`）。
 /// 手机扫菜单栏二维码 → 浏览器直接下载。文件任意类型，按 256KB 分块流式发送。
 /// 连接前先过 LANGuard（仅回环/同网段），不接受公网访问——与主服务同一安全策略。
@@ -255,6 +281,26 @@ public final class FileShareServer {
     }
 
     // MARK: - 纯函数（可测）
+
+    /// APK 版本 sidecar 路径：与 APK 同目录的 apk-version.json（T46 更新提示）。
+    public static func sidecarURL(forApk apkURL: URL) -> URL {
+        apkURL.deletingLastPathComponent().appendingPathComponent("apk-version.json")
+    }
+
+    /// 解析 sidecar JSON {"versionName": String, "versionCode": Int>0}；缺失/非法返回 nil。
+    public static func parseApkVersionInfo(_ data: Data) -> ApkVersionInfo? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let name = obj["versionName"] as? String, !name.isEmpty,
+              let code = (obj["versionCode"] as? NSNumber)?.intValue, code > 0 else { return nil }
+        return ApkVersionInfo(versionName: name, versionCode: code)
+    }
+
+    /// 当前分享 APK 的版本信息；未分享 / 无 sidecar / sidecar 非法 → nil（手机不提示更新）。
+    public var apkVersionInfo: ApkVersionInfo? {
+        guard let url = shareURL,
+              let data = try? Data(contentsOf: Self.sidecarURL(forApk: url)) else { return nil }
+        return Self.parseApkVersionInfo(data)
+    }
 
     /// 构造响应头。filename 非 nil 时带 Content-Disposition（ASCII 回退 + RFC 5987 UTF-8）。
     public static func responseHead(status: String, contentType: String,

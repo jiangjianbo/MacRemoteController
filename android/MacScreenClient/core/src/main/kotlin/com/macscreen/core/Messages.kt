@@ -52,6 +52,11 @@ sealed class ServerResponse {
         val deviceToken: String? = null,
         /** Mac 型号（T43，手机列表展示用）。 */
         val macModel: String? = null,
+        /** 电脑上有可下载的新版客户端 APK（T46 更新提示；老 Mac 端/无更新信息为 null）。 */
+        val apkVersion: String? = null,
+        val apkCode: Int? = null,
+        /** 文件分享服务端口（据此 GET /file 下载 APK）。 */
+        val apkPort: Int? = null,
     ) : ServerResponse() { override val op get() = "hello-ack" }
 
     data class Error(val code: String, val message: String) : ServerResponse() { override val op get() = "error" }
@@ -87,6 +92,9 @@ sealed class ServerResponse {
                     mock = obj.optBoolean("mock", false),
                     deviceToken = obj.optString("deviceToken", "").ifEmpty { null },
                     macModel = obj.optString("macModel", "").ifEmpty { null },
+                    apkVersion = obj.optString("apkVersion", "").ifEmpty { null },
+                    apkCode = obj.optInt("apkCode", 0).takeIf { it > 0 },
+                    apkPort = obj.optInt("apkPort", 0).takeIf { it > 0 },
                 )
                 "error" -> Error(obj.optString("code", ""), obj.optString("message", ""))
                 "pong" -> Pong()

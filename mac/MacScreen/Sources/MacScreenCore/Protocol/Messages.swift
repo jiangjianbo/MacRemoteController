@@ -129,12 +129,18 @@ public struct ServerEvent {
 
     /// hello-ack。deviceToken 非 nil 时为本次配对签发/确认的专用令牌（手机端保存后
     /// 可免扫码直连）；macModel 为本机型号（手机列表显示用）。
+    /// apkVersion/apkCode/apkPort（T46）：电脑上有可下载的新版客户端 APK 时携带
+    /// （版本号 + 文件分享端口），老客户端/无更新信息时不带，相互兼容。
     public static func helloAck(serverName: String, protocolVersion: Int, mock: Bool, id: Any?,
-                                deviceToken: String? = nil, macModel: String? = nil) -> ServerEvent {
+                                deviceToken: String? = nil, macModel: String? = nil,
+                                apkVersion: String? = nil, apkCode: Int? = nil, apkPort: Int? = nil) -> ServerEvent {
         var extra: [String: Any] = ["ok": true, "serverName": serverName,
                                     "protocol": protocolVersion, "mock": mock]
         if let t = deviceToken, !t.isEmpty { extra["deviceToken"] = t }
         if let m = macModel, !m.isEmpty { extra["macModel"] = m }
+        if let v = apkVersion, !v.isEmpty { extra["apkVersion"] = v }
+        if let c = apkCode, c > 0 { extra["apkCode"] = c }
+        if let p = apkPort, p > 0 { extra["apkPort"] = p }
         return .make("hello-ack", extra, id: id)
     }
 

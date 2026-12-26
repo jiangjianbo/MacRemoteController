@@ -35,6 +35,7 @@ import com.macscreen.core.SavedMac
 import com.macscreen.core.ScreenInfo
 import com.macscreen.core.ServerResponse
 import com.macscreen.core.SocketTransport
+import com.macscreen.core.TwoFingerTracker
 import com.macscreen.core.voice.CloudTranscriber
 import com.macscreen.core.voice.WavEncoder
 
@@ -69,6 +70,14 @@ class ScreenActivity : Activity() {
     @Volatile private var connecting = false
     private var resumed = false
     @Volatile private var lastFrameAt = 0L
+
+    // T46 APK 自动更新：hello-ack 带回电脑上分享的 APK 版本，比较后提示下载安装
+    private lateinit var updateBtn: TextView
+    private var apkUpdate: ServerResponse.HelloAck? = null
+    private var updatePromptShown = false
+    private var updateDownloading = false
+    private var pendingInstallUri: android.net.Uri? = null
+    private var awaitingInstallRetry = false
 
     // 语音录音（云端模式）
     private var recorder: AudioRecord? = null
@@ -136,6 +145,11 @@ class ScreenActivity : Activity() {
             // 幂等重发无害；顺带覆盖旧「8 秒无帧重订阅」的半掐场景）
             send(Requests.subscribe(true, active = true, viewportW = viewportW()))
         }
+        // 「安装未知应用」授权返回后自动继续安装（仅重试一次，避免用户取消安装器后被反复拉起）
+        if (awaitingInstallRetry) {
+            awaitingInstallRetry = false
+            tryInstall()
+        }
     }
 
     override fun onPause() {
@@ -200,6 +214,20 @@ class ScreenActivity : Activity() {
         videoArea.addView(buildFloatingToolbar(), FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM))
+
+        // 右下角「新版本」胶囊按钮（T46）：电脑端有新版 APK 时显示，位于浮动工具栏上方
+        updateBtn = TextView(this).apply {
+            setBackgroundResource(R.drawable.bg_update_pill)
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setPadding(dp(14), dp(7), dp(14), dp(7))
+            visibility = View.GONE
+            contentDescription = getString(R.string.cd_update)
+            setOnClickListener { startApkUpdate() }
+        }
+        videoArea.addView(updateBtn, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(12); bottomMargin = dp(52) })
 
         screenPane.addView(videoArea, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -537,7 +565,9 @@ class ScreenActivity : Activity() {
     }
 
     private val listener = object : MacConnectionListener {
-        override fun onHelloAck(ack: ServerResponse.HelloAck) {}
+        override fun onHelloAck(ack: ServerResponse.HelloAck) {
+            handler.post { onApkInfo(ack) }
+        }
         override fun onScreenInfo(info: ScreenInfo) {
             handler.post {
                 screenInfo = info
@@ -583,7 +613,6 @@ class ScreenActivity : Activity() {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (editPane.visibility == View.VISIBLE) return super.onTouchEvent(event)
-        scaleDetector.onTouchEvent(event)
         val zoomed = videoView.isZoomed
         val (imgW, imgH) = videoView.imageSize()
         when (event.actionMasked) {
@@ -595,15 +624,44 @@ class ScreenActivity : Activity() {
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // 双指接管：若 Mac 鼠标已被按下（拖动中），先补一个 up，避免 Mac 按键卡住
-                if (gesture.dragging) sendMouseMapped("up", event.getX(0), event.getY(0),
-                    zoomed = false, imgW = imgW, imgH = imgH, coerce = true)
-                gesture.cancel()
-                panTracking = false
+                if (event.pointerCount == 2) {
+                    // 双指接管：若 Mac 鼠标已被按下（拖动中），先补一个 up，避免 Mac 按键卡住
+                    if (gesture.dragging) sendMouseMapped("up", event.getX(0), event.getY(0),
+                        zoomed = false, imgW = imgW, imgH = imgH, coerce = true)
+                    gesture.cancel()
+                    panTracking = false
+                    twoFinger = true
+                    twoBaseZoom = videoView.zoomFactor
+                    twoTracker.begin(event.getX(0), event.getY(0), event.getX(1), event.getY(1))
+                }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (event.pointerCount > 1) return true   // 双指：缩放已由 ScaleGestureDetector 处理
+                if (twoFinger) {
+                    // 双指手势中：抬起一指后剩余触点一律吞掉直到全部抬起——否则剩余单指
+                    // 会走下方单指拖动路径发出 mouse down，而收尾 up 被 cancel 吞掉 → Mac 卡键
+                    if (event.pointerCount < 2) return true
+                    twoTracker.update(event.getX(0), event.getY(0), event.getX(1), event.getY(1))
+                    when (twoTracker.current) {
+                        TwoFingerTracker.Mode.ZOOM -> {
+                            // 手动锚定缩放：手势开始时的画面 zoom × 指距比例，锚点=双指中点
+                            val midX = (event.getX(0) + event.getX(1)) / 2f
+                            val midY = (event.getY(0) + event.getY(1)) / 2f
+                            videoView.applyZoom((twoBaseZoom * twoTracker.spanRatio()).toFloat(), midX, midY)
+                            syncResetButton()
+                        }
+                        TwoFingerTracker.Mode.SCROLL -> {
+                            // 双指同向平移 → 滚动 Mac 当前窗口内容（内容跟手）
+                            val (mdx, mdy) = twoTracker.midDelta()
+                            val (dx, dy) = MouseMapper.scrollDelta(width(), height(), imgW, imgH,
+                                mdx.toDouble(), mdy.toDouble())
+                            send(Requests.scroll(dx, dy))
+                        }
+                        TwoFingerTracker.Mode.UNDECIDED -> {}
+                    }
+                    return true
+                }
+                if (event.pointerCount > 1) return true
                 if (zoomed) {
                     // 缩放态拖动 = 平移画面（本地），不发 Mac；手势序列照常推进（保留长按右键判定）
                     gesture.onMove(event.x, event.y, event.eventTime)
@@ -621,6 +679,11 @@ class ScreenActivity : Activity() {
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (twoFinger) {
+                    twoFinger = false
+                    twoTracker.end()
+                    return true
+                }
                 panTracking = false
                 when (gesture.onUp(event.x, event.y, event.eventTime)) {
                     GestureClassifier.Result.Click ->
@@ -638,6 +701,8 @@ class ScreenActivity : Activity() {
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                twoFinger = false
+                twoTracker.end()
                 panTracking = false
                 gesture.cancel()
                 return true
@@ -646,23 +711,17 @@ class ScreenActivity : Activity() {
         return super.onTouchEvent(event)
     }
 
-    // MARK: 手势 → 鼠标
-    // 未缩放：单击/双击/长按右键/拖动 → 直接映射 Mac 鼠标指令；
-    // 缩放态（双指捏合后）：双指=缩放画面、单指拖动=平移画面（本地视口变换，不发给 Mac），
-    // 点击仍发给 Mac，坐标经缩放逆变换映射。
+    // MARK: 手势 → 鼠标/滚动
+    // 单指：单击/双击/长按右键/拖动 → 直接映射 Mac 鼠标指令；
+    // 双指：捏合（指距变化为主）=缩放画面（本地）、同向平移（中点位移为主）=滚动 Mac 内容，
+    //       一次手势内模式锁互斥（TwoFingerTracker）；
+    // 缩放态单指拖动 = 平移画面（本地视口变换，不发给 Mac），点击仍发给 Mac，
+    // 坐标经缩放逆变换映射。
 
-    // 注意：不能用字段初始化器直接传 this（构造阶段 Context 尚未挂上，会 NPE），用 lazy 首次触摸时创建
-    private val scaleDetector by lazy {
-        android.view.ScaleGestureDetector(this,
-            object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
-                    videoView.applyZoom(videoView.zoomFactor * detector.scaleFactor,
-                                        detector.focusX, detector.focusY)
-                    syncResetButton()
-                    return true
-                }
-            })
-    }
+    // 双指手势状态：twoTracker 判定模式；twoBaseZoom 记录手势开始时的画面缩放
+    private val twoTracker = TwoFingerTracker()
+    private var twoFinger = false
+    private var twoBaseZoom = 1f
     private var panTracking = false
     private var panLastX = 0f
     private var panLastY = 0f
@@ -683,6 +742,74 @@ class ScreenActivity : Activity() {
         }
         val (nx, ny) = mapped ?: return
         send(Requests.mouse(action, nx, ny))
+    }
+
+    // MARK: APK 自动更新（T46）
+
+    /** hello-ack 携带电脑上分享的 APK 版本 → 与本机比较，显示右下角按钮并弹一次确认框。 */
+    private fun onApkInfo(ack: ServerResponse.HelloAck) {
+        val code = ack.apkCode ?: return
+        if (code <= ApkUpdater.installedVersionCode(this)) return
+        apkUpdate = ack
+        updateBtn.text = getString(R.string.update_available, ack.apkVersion ?: "")
+        updateBtn.visibility = View.VISIBLE
+        // 每次连接只弹一次确认框；按钮常驻可点
+        if (updatePromptShown || isFinishing) return
+        updatePromptShown = true
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.update_found_title))
+            .setMessage(getString(R.string.update_found_msg,
+                ack.apkVersion ?: "", ApkUpdater.installedVersionName(this)))
+            .setPositiveButton(getString(R.string.update_btn_now)) { _, _ -> startApkUpdate() }
+            .setNegativeButton(getString(R.string.update_btn_later), null)
+            .show()
+    }
+
+    /** 更新入口：API<29 需先取存储权限（写公共下载目录），其余直接开始下载。 */
+    private fun startApkUpdate() {
+        val ack = apkUpdate ?: return
+        val port = ack.apkPort ?: return
+        if (updateDownloading) return
+        if (android.os.Build.VERSION.SDK_INT < 29 &&
+            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 300)
+            return
+        }
+        updateDownloading = true
+        updateBtn.isEnabled = false
+        updateBtn.text = getString(R.string.update_downloading)
+        ApkUpdater.download(this, app.settings.host, port, object : ApkUpdater.Callbacks {
+            override fun onProgress(percent: Int) {
+                updateBtn.text = getString(R.string.update_downloading_pct, percent)
+            }
+            override fun onDone(uri: android.net.Uri) {
+                updateDownloading = false
+                updateBtn.isEnabled = true
+                updateBtn.text = getString(R.string.update_install_ready)
+                pendingInstallUri = uri
+                toastMsg(getString(R.string.update_download_done))
+                tryInstall()
+            }
+            override fun onError(message: String) {
+                updateDownloading = false
+                updateBtn.isEnabled = true
+                updateBtn.text = getString(R.string.update_available, ack.apkVersion ?: "")
+                toastMsg(getString(R.string.update_download_failed_fmt, message))
+            }
+        })
+    }
+
+    /** 拉起安装器；缺「安装未知应用」授权时先跳设置页，授权返回后在 onResume 重试一次。 */
+    private fun tryInstall() {
+        val uri = pendingInstallUri ?: return
+        if (ApkUpdater.install(this, uri)) {
+            pendingInstallUri = null
+            updateBtn.visibility = View.GONE
+        } else {
+            awaitingInstallRetry = true
+            toastMsg(getString(R.string.install_unknown_denied))
+        }
     }
 
     // MARK: 文本发送
@@ -866,6 +993,14 @@ class ScreenActivity : Activity() {
             } else {
                 toastMsg(getString(R.string.mic_permission_needed))
                 syncVoiceButtons()
+            }
+        }
+        // T46：存储权限（API<29 写公共下载目录）
+        if (requestCode == 300) {
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startApkUpdate()
+            } else {
+                toastMsg(getString(R.string.storage_permission_needed))
             }
         }
     }

@@ -187,4 +187,47 @@ final class FileShareTests: XCTestCase {
         let server = FileShareServer(port: 0, lanGuard: LANGuard())
         XCTAssertThrowsError(try server.start())
     }
+
+    // MARK: T46 APK 版本 sidecar（更新提示）
+
+    func testParseApkVersionInfo() {
+        let ok = FileShareServer.parseApkVersionInfo(
+            Data(#"{"versionName":"1.2-t46","versionCode":3}"#.utf8))
+        XCTAssertEqual(ok, ApkVersionInfo(versionName: "1.2-t46", versionCode: 3))
+        // 非法/缺失：坏 JSON、空版本名、非正版本码
+        XCTAssertNil(FileShareServer.parseApkVersionInfo(Data("not-json".utf8)))
+        XCTAssertNil(FileShareServer.parseApkVersionInfo(
+            Data(#"{"versionName":"","versionCode":3}"#.utf8)))
+        XCTAssertNil(FileShareServer.parseApkVersionInfo(
+            Data(#"{"versionName":"1.2","versionCode":0}"#.utf8)))
+        XCTAssertNil(FileShareServer.parseApkVersionInfo(Data()))
+    }
+
+    func testSidecarURLSitsNextToApk() {
+        let apk = URL(fileURLWithPath: "/tmp/dist/abc.apk")
+        XCTAssertEqual(FileShareServer.sidecarURL(forApk: apk).path, "/tmp/dist/apk-version.json")
+    }
+
+    func testApkVersionInfoReadsSidecarNextToSharedApk() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fs-sidecar-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let apk = root.appendingPathComponent("LAN-Mac-Controller-debug.apk")
+        try Data([0x50, 0x4B]).write(to: apk)
+        let sidecar = FileShareServer.sidecarURL(forApk: apk)
+        try Data(#"{"versionName":"1.2-t46","versionCode":3}"#.utf8).write(to: sidecar)
+        defer { try? FileManager.default.removeItem(at: sidecar) }
+
+        let server = FileShareServer(port: 0, lanGuard: LANGuard())
+        server.setFile(apk)
+        XCTAssertEqual(server.apkVersionInfo,
+                       ApkVersionInfo(versionName: "1.2-t46", versionCode: 3))
+        // sidecar 缺失 → nil（不提示更新）
+        try FileManager.default.removeItem(at: sidecar)
+        XCTAssertNil(server.apkVersionInfo)
+        // 未分享文件 → nil
+        server.clearFile()
+        XCTAssertNil(server.apkVersionInfo)
+    }
 }

@@ -11,6 +11,9 @@ struct ScreenCanvas: UIViewRepresentable {
         view.onMouse = { action, nx, ny in
             session.send(Requests.mouse(action: action, nx: nx, ny: ny))
         }
+        view.onScroll = { dx, dy in
+            session.send(Requests.scroll(dx: dx, dy: dy))
+        }
         view.onZoomChanged = { session.applyZoomState($0) }
         session.frameSink = { jpeg in
             context.coordinator.decodeFrame(jpeg, into: view)
@@ -46,8 +49,40 @@ final class CanvasUIView: UIView {
     private var panY: Double = 0
 
     var onMouse: ((String, Double, Double) -> Void)?
+    var onScroll: ((Double, Double) -> Void)?
     var onZoomChanged: ((Bool) -> Void)?
     private let classifier = GestureClassifier()
+
+    // 双指手势模式锁（与 Android TwoFingerTracker 语义对齐）：0 未定 / 1 滚动 / 2 缩放，
+    // 中点位移与指距变化谁先累计超过阈值谁定型，一次手势内互斥、全部抬起后复位
+    private var pinchGesture: UIPinchGestureRecognizer?
+    private var twoPanGesture: UIPanGestureRecognizer?
+    private var twoFingerActive = false
+    private var twoFingerLock = 0
+    private var scrollAccum: Double = 0
+    private var pinchAccum: Double = 1
+
+    private func beginTwoFingerIfNeeded() {
+        guard !twoFingerActive else { return }
+        twoFingerActive = true
+        twoFingerLock = 0
+        scrollAccum = 0
+        pinchAccum = 1
+    }
+
+    private func endTwoFingerIfDone() {
+        func busy(_ g: UIGestureRecognizer?) -> Bool {
+            let s = g?.state
+            return s == .began || s == .changed
+        }
+        // 只看两个双指识别器：单指 pan 在第二指落下即 fail，不阻塞锁复位
+        if !busy(pinchGesture) && !busy(twoPanGesture) {
+            twoFingerActive = false
+            twoFingerLock = 0
+            scrollAccum = 0
+            pinchAccum = 1
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -68,10 +103,19 @@ final class CanvasUIView: UIView {
         addGestureRecognizer(longPress)
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(onPan(_:)))
+        pan.maximumNumberOfTouches = 1   // 双指手势归 twoFingerPan，避免多指也触发鼠标拖动
         addGestureRecognizer(pan)
 
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(onPinch(_:)))
         addGestureRecognizer(pinch)
+
+        let twoPan = UIPanGestureRecognizer(target: self, action: #selector(onTwoFingerPan(_:)))
+        twoPan.minimumNumberOfTouches = 2
+        twoPan.maximumNumberOfTouches = 2
+        addGestureRecognizer(twoPan)
+
+        self.pinchGesture = pinch
+        self.twoPanGesture = twoPan
 
         // 工具栏 ↺（Representable 与 SwiftUI 解耦：经通知转发）
         NotificationCenter.default.addObserver(forName: .macscreenResetZoom, object: nil,
@@ -184,15 +228,23 @@ final class CanvasUIView: UIView {
     }
 
     /// 双指捏合缩放（焦点锚定，纯本地）；接管中取消可能进行中的鼠标拖动。
+    /// 与双指滚动模式锁互斥：指距变化先累计过阈值则本次手势锁定为缩放。
     @objc private func onPinch(_ g: UIPinchGestureRecognizer) {
         switch g.state {
         case .began:
+            beginTwoFingerIfNeeded()
             if classifier.dragging { emit("up", at: g.location(in: self), coerce: true) }
             classifier.cancel()
         case .changed:
-            let focus = g.location(in: self)
-            let target = (zoom * g.scale.doubleValue).clamped(1.0, 5.0)
+            let delta = g.scale.doubleValue
             g.scale = 1
+            pinchAccum *= delta
+            if twoFingerLock == 0 {
+                if abs(pinchAccum - 1) >= 0.06 { twoFingerLock = 2 } else { return }
+            }
+            guard twoFingerLock == 2 else { return }
+            let focus = g.location(in: self)
+            let target = (zoom * delta).clamped(1.0, 5.0)
             guard let img = imageSize, target != zoom else { return }
             let fitW = fitDrawWidth(), fitH = fitDrawHeight()
             // 当前焦点对应的图像坐标（逆映射绘制公式）
@@ -209,6 +261,38 @@ final class CanvasUIView: UIView {
                                          focus: focus.y.doubleValue, imgCoord: imgY)
             layoutImage()
             onZoomChanged?(isZoomed)
+        case .ended, .cancelled:
+            endTwoFingerIfDone()
+        default:
+            break
+        }
+    }
+
+    /// 双指同向平移：滚动 Mac 当前窗口内容（内容跟手，经 MouseMath.scrollDelta 映射）。
+    /// 与捏合缩放模式锁互斥：中点位移先累计过阈值则本次手势锁定为滚动。
+    @objc private func onTwoFingerPan(_ g: UIPanGestureRecognizer) {
+        switch g.state {
+        case .began:
+            beginTwoFingerIfNeeded()
+            if classifier.dragging { emit("up", at: g.location(in: self), coerce: true) }
+            classifier.cancel()
+        case .changed:
+            let t = g.translation(in: self)
+            g.setTranslation(.zero, in: self)
+            scrollAccum += (t.x.doubleValue * t.x.doubleValue
+                + t.y.doubleValue * t.y.doubleValue).squareRoot()
+            if twoFingerLock == 0 {
+                if scrollAccum >= 15 { twoFingerLock = 1 } else { return }
+            }
+            guard twoFingerLock == 1 else { return }
+            guard let img = imageSize, bounds.width > 0, bounds.height > 0 else { return }
+            let d = MouseMath.scrollDelta(viewW: bounds.width.doubleValue,
+                                          viewH: bounds.height.doubleValue,
+                                          imgW: Double(img.width), imgH: Double(img.height),
+                                          dxPx: t.x.doubleValue, dyPx: t.y.doubleValue)
+            onScroll?(d.dx, d.dy)
+        case .ended, .cancelled:
+            endTwoFingerIfDone()
         default:
             break
         }

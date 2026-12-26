@@ -111,6 +111,8 @@ public final class AgentRuntime {
             self.fileShare = FileShareServer(port: sharePort, lanGuard: lanGuard)
         }
         self.loginItem = LoginItemManager(executablePath: Bundle.main.executableURL?.path)
+        // T46：hello-ack 携带 APK 更新信息（分享的是构建产物 APK 且 sidecar 版本文件齐全时才有）
+        self.server.apkUpdateProvider = { [weak self] in self?.apkUpdateAnnouncement() }
         router.clientsProvider = { [weak registry] in registry?.count() ?? 0 }
         capture.onStateChange = { [weak registry] event in registry?.broadcastEvent(event) }
         capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg) }
@@ -171,6 +173,16 @@ public final class AgentRuntime {
         guard let fs = fileShare, fs.currentFile != nil else { return nil }
         let host = lanHosts.first ?? "127.0.0.1"
         return "http://\(host):\(fs.boundPort)\(FileShareServer.path)"
+    }
+
+    /// T46：手机端 APK 更新通知内容（hello-ack 下发）。
+    /// 分享服务就绪、分享的是构建产物 APK、且 APK 旁有合法的 apk-version.json 才返回。
+    public func apkUpdateAnnouncement() -> ApkUpdateAnnouncement? {
+        guard let fs = fileShare, fs.boundPort > 0, fs.currentFile != nil,
+              let info = fs.apkVersionInfo else { return nil }
+        return ApkUpdateAnnouncement(versionName: info.versionName,
+                                     versionCode: info.versionCode,
+                                     port: fs.boundPort)
     }
 
     public func stop() {

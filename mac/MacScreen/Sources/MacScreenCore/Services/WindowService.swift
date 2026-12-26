@@ -80,8 +80,15 @@ public final class CGWindowService: WindowService {
     }
 
     /// NSRunningApplication.activate 需在主线程调用；主线程外采用 fire-and-forget（激活为尽力而为）。
+    /// 必须带 .activateIgnoringOtherApps：全屏应用占据当前 Space 时，不带此标志的激活请求
+    /// 会被当前全屏应用拒绝（菜单栏看似切换、画面却停在全屏 Space，即「非全屏↔全屏只能
+    /// 单向切」的根因）；加上后等价 Cmd-Tab 的激活路径，可正常离开全屏 Space。
+    /// 另：隐藏应用 activate 不会自动解除隐藏（Dock 点击才会），先 unhide 再激活。
     static func activateApp(_ app: NSRunningApplication) -> Bool {
-        let activate: () -> Void = { _ = app.activate(options: [.activateAllWindows]) }
+        let activate: () -> Void = {
+            if app.isHidden { app.unhide() }
+            _ = app.activate(options: [.activateIgnoringOtherApps, .activateAllWindows])
+        }
         if Thread.isMainThread {
             activate()
             return true

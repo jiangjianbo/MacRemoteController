@@ -187,6 +187,12 @@
       明显）；同类的还有底部状态条（白字坐在主题亮色窗底上）。修复：多行编辑器白字 +
       灰提示、单行输入条显式白底 + 深字/深提示、状态条显式黑底，全部与系统主题解耦；
       versionCode 4（1.2.1-t46）。
+- [x] T48 窗口切换从全屏应用切不出去（用户反馈：非全屏→全屏可以，全屏→普通窗口画面
+      一直停在全屏应用）。根因：NSRunningApplication.activate 未带
+      .activateIgnoringOtherApps——当前活跃的是全屏应用时会拒绝让位（菜单栏看似切换、
+      画面停在全屏 Space）；普通应用为活跃方时不拒绝，故单向可用。修复：激活选项加
+      .activateIgnoringOtherApps（等价 Cmd-Tab 路径，可离开全屏 Space）；隐藏应用先
+      unhide 再激活（activate 不会自动解除隐藏）；README 人工验证清单补全屏双向切换项。
 - [x] T44 传输加密：①专用令牌 TTL 改 8 小时；②deviceId/token 握手加密——配对密钥
       随二维码下发（macscreen://connect?...&k=<64hex>，QR 为带外信道，密钥不走网络），
       hello / hello-ack 一律 AES-256-GCM 封信封（{"op","enc":"v1","data":base64(12B nonce

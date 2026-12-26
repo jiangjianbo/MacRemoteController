@@ -84,6 +84,10 @@ class ScreenActivity : Activity() {
     private lateinit var exitFullscreenBtn: ImageButton
     private var fullscreenMode = false
 
+    // 连接状态基础文案（仅电脑名，不含分辨率）：screen-info 会多次下发（重订阅/参数变化），
+    // 状态行按 base 重建以免分辨率反复拼接（T50）；null = 未连接
+    private var connectedBaseText: String? = null
+
     // 语音录音（云端模式）
     private var recorder: AudioRecord? = null
     @Volatile private var recording = false
@@ -482,9 +486,30 @@ class ScreenActivity : Activity() {
     private fun setFullscreenMode(on: Boolean) {
         fullscreenMode = on
         inputBar.visibility = if (on) View.GONE else View.VISIBLE
-        statusText.visibility = if (on) View.GONE else View.VISIBLE
         toolbarRow.visibility = if (on) View.GONE else View.VISIBLE
         exitFullscreenBtn.visibility = if (on) View.VISIBLE else View.GONE
+        syncStatusVisibility()
+    }
+
+    // MARK: 状态行（T50）
+
+    private fun isPortrait(): Boolean =
+        resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+
+    /** 状态行可见性：全屏一律隐藏；横屏隐藏「已连接+分辨率」信息行（省出画面空间）；
+     *  连接中/断开/失败等提示（未连接态）横屏仍需可见。竖屏始终显示。 */
+    private fun syncStatusVisibility() {
+        statusText.visibility = when {
+            fullscreenMode -> View.GONE
+            !isPortrait() && connectedBaseText != null -> View.GONE
+            else -> View.VISIBLE
+        }
+    }
+
+    // 旋转由 configChanges 承接（Activity 不重建）：状态行按新方向重排可见性
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        syncStatusVisibility()
     }
 
     /** 录音指示层：大话筒（呼吸动画）+ 状态文字，录音期间显示；点击任意处结束。 */
@@ -584,8 +609,10 @@ class ScreenActivity : Activity() {
                 handler.post {
                     connecting = false
                     connected = true
-                    statusText.text = getString(R.string.connected_fmt, ack.serverName) +
+                    connectedBaseText = getString(R.string.connected_fmt, ack.serverName) +
                         if (ack.mock) getString(R.string.mock_suffix) else ""
+                    statusText.text = connectedBaseText
+                    syncStatusVisibility()
                     handler.removeCallbacks(pingTask)
                     handler.postDelayed(pingTask, 15_000)
                     if (ack.mock) {
@@ -614,8 +641,10 @@ class ScreenActivity : Activity() {
         override fun onScreenInfo(info: ScreenInfo) {
             handler.post {
                 screenInfo = info
-                statusText.text = statusText.text.toString() +
-                    getString(R.string.screen_info_fmt, info.widthPts.toString(), info.heightPts.toString())
+                // 从基础文案重建而非追加：screen-info 多次下发会让分辨率重复 N 次（T50）
+                val base = connectedBaseText ?: return@post
+                statusText.text = base + getString(R.string.screen_info_fmt,
+                    info.widthPts.toString(), info.heightPts.toString())
             }
         }
         override fun onFrame(jpeg: ByteArray) {
@@ -639,9 +668,11 @@ class ScreenActivity : Activity() {
         override fun onClosed(reason: String?) {
             handler.post {
                 connected = false
+                connectedBaseText = null
                 handler.removeCallbacks(pingTask)
                 videoView.clear()
                 statusText.text = getString(R.string.disconnected_fmt, reason) + getString(R.string.auto_reconnecting)
+                syncStatusVisibility()
                 // 熄屏期间被 Mac 空闲看门狗掐断（ping 被深睡推迟超 45s）等场景：自动重连一次。
                 // 只试一次避免 Mac 端真的下线时无限循环；失败后可手动返回重连或等下次 onResume。
                 handler.postDelayed({

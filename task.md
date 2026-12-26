@@ -197,6 +197,12 @@
       浮动工具栏，画面右上角浮动「退出全屏」按钮（半透明衬底）；手势（点击/
       拖动/双指缩放滚动）与投屏行为不变，旋转不丢状态（configChanges 已配）。
       新增 ic_fullscreen / ic_fullscreen_exit 线框图标；versionCode 5（1.3-t49）。
+- [x] T50 状态行优化（用户反馈）：①分辨率重复拼接修复——onScreenInfo 原来把分辨率
+      逐次「追加」到状态行（screen-info 在重订阅/参数变化时多次下发 → 分辨率重复 N 次），
+      改为保存连接基础文案（仅电脑名）、每次 screen-info 到达按 base 重建；
+      ②「已连接+分辨率」状态行只在竖屏显示（横屏省出画面空间；连接中/断开/失败提示
+      横屏仍可见）；旋转经 onConfigurationChanged 重排可见性（configChanges 不重建）。
+      versionCode 6（1.3.1-t50）。
 - [x] T44 传输加密：①专用令牌 TTL 改 8 小时；②deviceId/token 握手加密——配对密钥
       随二维码下发（macscreen://connect?...&k=<64hex>，QR 为带外信道，密钥不走网络），
       hello / hello-ack 一律 AES-256-GCM 封信封（{"op","enc":"v1","data":base64(12B nonce

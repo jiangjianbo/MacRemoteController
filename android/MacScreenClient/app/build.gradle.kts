@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3-t49"   // T49 全屏模式（隐藏输入区/工具栏+右上角退出）；设置→应用 可核对
+        versionCode = 6
+        versionName = "1.3.1-t50"   // T50 状态行仅竖屏显示+修复分辨率重复拼接；设置→应用 可核对
     }
 
     compileOptions {

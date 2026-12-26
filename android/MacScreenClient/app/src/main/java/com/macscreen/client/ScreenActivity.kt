@@ -233,12 +233,18 @@ class ScreenActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // 底部单行输入区：输入框占大部分面积 + 发送图标按钮
-        val inputBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        // 输入条亮色背景与深色文字/图标全部显式定死：不依赖主题（部分 ROM 暗色模式会反色）
+        val inputBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xFFFFFFFF.toInt())
+        }
         inputEdit = EditText(this).apply {
             hint = getString(R.string.hint_input)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                         android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             maxLines = 3
+            setTextColor(0xFF222222.toInt())
+            setHintTextColor(0xFF999999.toInt())
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun afterTextChanged(s: android.text.Editable?) {
                     // 含自动回绕超过 3 行 → 自动切到多行编辑模式
@@ -282,6 +288,8 @@ class ScreenActivity : Activity() {
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
+            // 白字需要黑底承托：此处背景来自主题窗底（固定 Light = 白），白字会隐形
+            setBackgroundColor(Color.BLACK)
         }
         screenPane.addView(statusText, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(24)))
@@ -388,6 +396,10 @@ class ScreenActivity : Activity() {
                         android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 6
             gravity = Gravity.TOP
+            // 编辑面板是硬编码黑底，主题固定 Light 给深色文字 → 黑字黑底隐形
+            //（暗色模式下尤其明显）；文字/提示色显式定死，与系统主题解耦
+            setTextColor(Color.WHITE)
+            setHintTextColor(0xFF999999.toInt())
         }
         editPane.addView(multilineEdit, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

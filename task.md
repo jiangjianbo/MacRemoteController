@@ -182,6 +182,11 @@
       （API 29+ MediaStore.Downloads 免权限，26~28 File+存储权限+FileProvider），
       完成后自动拉起系统安装器（缺「安装未知应用」授权先跳设置页，返回自动续装）。
       Manifest 增 REQUEST_INSTALL_PACKAGES / WRITE_EXTERNAL_STORAGE(maxSdk 28) / FileProvider。
+- [x] T47 多行编辑文字隐形修复（暗色模式反馈）：主题固定 Light（Theme.Material.Light）
+      给 EditText 深色文字，而多行编辑面板硬编码黑底 → 黑字黑底隐形（暗色模式下尤为
+      明显）；同类的还有底部状态条（白字坐在主题亮色窗底上）。修复：多行编辑器白字 +
+      灰提示、单行输入条显式白底 + 深字/深提示、状态条显式黑底，全部与系统主题解耦；
+      versionCode 4（1.2.1-t46）。
 - [x] T44 传输加密：①专用令牌 TTL 改 8 小时；②deviceId/token 握手加密——配对密钥
       随二维码下发（macscreen://connect?...&k=<64hex>，QR 为带外信道，密钥不走网络），
       hello / hello-ack 一律 AES-256-GCM 封信封（{"op","enc":"v1","data":base64(12B nonce

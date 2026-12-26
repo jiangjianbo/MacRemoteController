@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2-t46"   // T46 双指滚动+自动更新；手机 设置→应用 可核对此版本号
+        versionCode = 4
+        versionName = "1.2.1-t46"   // T46 修复多行编辑暗色/亮色模式下文字隐形；设置→应用 可核对
     }
 
     compileOptions {

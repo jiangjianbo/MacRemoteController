@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.8-t56"   // T56 投屏页语音权限引导补全（引擎侧权限跳转 + 授权返回自动续启）；设置→应用 可核对
+        versionCode = 12
+        versionName = "1.9-t57"   // T57 语音设置页测试按钮（按表单所选实测识别）；设置→应用 可核对
     }
 
     compileOptions {

@@ -111,6 +111,13 @@
     <string name="voice_engine_mic_title">语音引擎缺少麦克风权限</string>
     <string name="voice_engine_mic_msg">本应用的麦克风权限正常，但语音识别引擎（%1$s）自身没有麦克风权限，识别会一直失败。请到系统设置为该应用开启麦克风权限。</string>
     <string name="btn_open_engine_settings">去引擎应用设置</string>
+    <string name="test_voice">测试语音识别</string>
+    <string name="test_voice_listening">正在聆听…再点一次结束</string>
+    <string name="test_ok_title">识别成功</string>
+    <string name="test_ok_fmt">识别结果：%1$s</string>
+    <string name="test_fail_title">未识别到语音</string>
+    <string name="test_fail_msg">没有识别到内容。可能是引擎不支持当前语言、说话太短，或云端配置不对——详见错误提示。</string>
+    <string name="test_timeout">等待识别结果超时</string>
     <string name="hint_api_url">API 地址（如 https://api.openai.com/v1/audio/transcriptions）</string>
     <string name="hint_api_key">API Key（可留空）</string>
     <string name="hint_model">模型名（如 whisper-1）</string>

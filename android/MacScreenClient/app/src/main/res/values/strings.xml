@@ -111,6 +111,13 @@
     <string name="voice_engine_mic_title">Speech engine lacks microphone permission</string>
     <string name="voice_engine_mic_msg">This app has microphone access, but the speech engine (%1$s) itself has no microphone permission, so recognition always fails. Enable the microphone for that app in system settings.</string>
     <string name="btn_open_engine_settings">Open engine app settings</string>
+    <string name="test_voice">Test voice recognition</string>
+    <string name="test_voice_listening">Listening… tap to stop</string>
+    <string name="test_ok_title">Recognition succeeded</string>
+    <string name="test_ok_fmt">Recognized: %1$s</string>
+    <string name="test_fail_title">No speech recognized</string>
+    <string name="test_fail_msg">Nothing was recognized. The engine may not support the current language, the utterance was too short, or the cloud settings are incorrect — check the toast/error details.</string>
+    <string name="test_timeout">Timed out waiting for a recognition result</string>
     <string name="hint_api_url">API URL (e.g. https://api.openai.com/v1/audio/transcriptions)</string>
     <string name="hint_api_key">API key (optional)</string>
     <string name="hint_model">Model (e.g. whisper-1)</string>

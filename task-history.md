@@ -48,3 +48,10 @@
       跳该引擎包名的系统详情页（适配器记录 boundEnginePkg + onPermissionError 回调）；
       ②跳系统设置授权返回后自动续启语音（pendingVoiceStart 在 onResume 补判）。
       versionCode 11（1.8-t56）。
+- [x] T57 语音设置页测试按钮（用户需求）：点按钮按当前表单所选模式/引擎/模型实测
+      一次语音识别（未保存也生效）——本机模式经 VoiceRecognizerFactory 走对应适配器
+      （接 T56 onPermissionError 权限引导），云端模式用表单里的 URL/Key/Model 现场录音
+      （AudioRecord+WavEncoder，上限 30s）经 CloudTranscriber 转写；聆听中再点结束，
+      兜底超时（本机 15s / 云端 60s）+ testActive 防迟到回调双触发；结果弹
+      「识别成功：<文本>」/「未识别到语音」；缺麦克风权限先弹引导（跳设置）。
+      versionCode 12（1.9-t57）。

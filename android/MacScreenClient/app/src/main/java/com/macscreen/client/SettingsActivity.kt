@@ -1,7 +1,13 @@
 package com.macscreen.client
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -15,7 +21,10 @@ import android.widget.Spinner
 import android.widget.AdapterView
 import android.widget.TextView
 import android.widget.Toast
+import com.macscreen.core.voice.CloudTranscriber
+import com.macscreen.core.voice.CloudTranscriberConfig
 import com.macscreen.core.voice.VoiceMode
+import com.macscreen.core.voice.WavEncoder
 
 /** 设置页：语音模式（内置语音识别/本地识别模型/云端转写）、引擎与本地模型选择、云端 API 配置、自动发送等。 */
 class SettingsActivity : Activity() {
@@ -44,6 +53,15 @@ class SettingsActivity : Activity() {
     private var models: List<LocalModel> = emptyList()
     private var selectedEnginePkg = ""
     private var selectedModelTag = ""
+
+    // T57 语音测试：按表单当前所选（未保存也生效）实测一次识别
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var testBtn: Button
+    private var testRecognizer: com.macscreen.core.voice.VoiceRecognizer? = null
+    private var testRecording = false          // 云端模式：录音线程循环开关
+    private var testActive = false             // 测试进行中（防 failsafe 与迟到回调双触发）
+    private var testThread: Thread? = null
+    private var testFailsafe: Runnable? = null // 无结果/错误回调兜底
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -201,6 +219,12 @@ class SettingsActivity : Activity() {
         root.addView(label("${env.summary}\n${env.guidance}")
             .apply { textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(dp(24), dp(2), 0, dp(8)) })
 
+        // T57：语音测试——按表单当前模式/引擎/模型实测一次，结果弹窗展示
+        testBtn = Button(this).apply { text = getString(R.string.test_voice) }
+        testBtn.setOnClickListener { toggleVoiceTest() }
+        root.addView(testBtn, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         val saveBtn = Button(this).apply { text = getString(R.string.btn_save) }
         saveBtn.setOnClickListener { save() }
         root.addView(saveBtn, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -277,5 +301,204 @@ class SettingsActivity : Activity() {
         app.settings.debugLogUpload = debugLogCheck.isChecked
         Toast.makeText(this, getString(R.string.saved), Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    // ---- T57 语音测试 ----
+
+    /** 表单当前选中的语音模式（与 save() 的读取一致）。 */
+    private fun currentMode(): VoiceMode = when {
+        cloudRadio.isChecked -> VoiceMode.CLOUD
+        localModelRadio.isChecked -> VoiceMode.LOCAL_MODEL
+        else -> VoiceMode.BUILTIN
+    }
+
+    private fun toggleVoiceTest() {
+        if (testActive) {
+            endVoiceTest()
+            return
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            showMicDialog()
+            return
+        }
+        when (currentMode()) {
+            VoiceMode.CLOUD -> startCloudTest()
+            else -> startLocalTest()
+        }
+    }
+
+    /** 本机识别测试：表单所选模式 + 引擎/模型即时生效（不要求先保存）。 */
+    private fun startLocalTest() {
+        val mode = currentMode()
+        val config = SpeechRecognitionConfig.forMode(mode,
+            if (mode == VoiceMode.BUILTIN) selectedEnginePkg else "",
+            if (mode == VoiceMode.LOCAL_MODEL) selectedModelTag else "")
+        AppLog.i("VoiceTest", "开始测试：mode=${mode.storageValue} " +
+            "adapter=${app.voiceAdapterKind.label()} engine=${config.enginePkg.ifBlank { "-" }} " +
+            "lang=${config.languageTag.ifBlank { "-" }}")
+        val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind, config)
+        // T56 同款：识别器报权限不足时给跳转引导，不只 toast
+        (recognizer as? SpeechRecognizerAdapter)?.let { adapter ->
+            adapter.onPermissionError = {
+                runOnUiThread {
+                    AppLog.w("VoiceTest", "识别器权限不足（bound=${adapter.boundEnginePkg ?: "-"}）")
+                    if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        Toast.makeText(this, getString(R.string.err_mic_permission), Toast.LENGTH_LONG).show()
+                    } else {
+                        showMicDialog()
+                    }
+                }
+            }
+        }
+        testRecognizer = recognizer
+        testActive = true
+        testBtn.text = getString(R.string.test_voice_listening)
+        scheduleTestFailsafe(15_000)
+        recognizer.start { text -> onTestResult(text) }
+    }
+
+    /** 云端转写测试：用表单里的 URL/Key/Model（未保存值）现场转写一段录音。 */
+    private fun startCloudTest() {
+        val url = urlEdit.text.toString().trim()
+        if (url.isEmpty()) {
+            Toast.makeText(this, getString(R.string.cloud_not_configured), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val minBuf = AudioRecord.getMinBufferSize(WavEncoder.SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (minBuf <= 0) {
+            Toast.makeText(this, getString(R.string.record_fail), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val audio = AudioRecord(MediaRecorder.AudioSource.MIC, WavEncoder.SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, 16384))
+        if (audio.state != AudioRecord.STATE_INITIALIZED) {
+            Toast.makeText(this, getString(R.string.record_init_fail), Toast.LENGTH_SHORT).show()
+            audio.release()
+            return
+        }
+        val cfg = CloudTranscriberConfig(
+            url = url,
+            apiKey = keyEdit.text.toString().trim(),
+            model = modelEdit.text.toString().trim().ifBlank { "whisper-1" },
+            style = if (rawRadio.isChecked) "raw" else "openai",
+            language = "zh",
+            responseField = "text")
+        testRecording = true
+        testActive = true
+        testBtn.text = getString(R.string.test_voice_listening)
+        scheduleTestFailsafe(60_000)   // 覆盖 30s 录音上限 + 上传转写耗时
+        testThread = Thread {
+            val buffer = ShortArray(3200)   // 100ms
+            val collected = mutableListOf<ShortArray>()
+            try {
+                audio.startRecording()
+                while (testRecording) {
+                    val n = audio.read(buffer, 0, buffer.size)
+                    if (n > 0) collected.add(buffer.copyOf(n))
+                    // 测试上限 30 秒
+                    if (collected.sumOf { it.size } > WavEncoder.SAMPLE_RATE * 30) break
+                }
+            } finally {
+                audio.stop()
+                audio.release()
+            }
+            val pcm = ShortArray(collected.sumOf { it.size })
+            var offset = 0
+            for (chunk in collected) {
+                chunk.copyInto(pcm, offset)
+                offset += chunk.size
+            }
+            if (pcm.isEmpty()) {
+                runOnUiThread { onTestResult("") }
+                return@Thread
+            }
+            try {
+                val text = CloudTranscriber(cfg, HttpPosterImpl()).transcribe(WavEncoder.encode(pcm))
+                runOnUiThread { onTestResult(text) }
+            } catch (e: Exception) {
+                AppLog.w("VoiceTest", "云端转写失败：${e.message}")
+                runOnUiThread {
+                    Toast.makeText(this, getString(R.string.cloud_fail_fmt, e.message), Toast.LENGTH_LONG).show()
+                    resetTestUi()
+                }
+            }
+        }.also { it.start() }
+    }
+
+    /** 聆听中再点一次 = 结束：本地等结果回调，云端停录音线程收尾转写。 */
+    private fun endVoiceTest() {
+        testRecording = false
+        testRecognizer?.stop()
+    }
+
+    private fun onTestResult(text: String) {
+        if (!testActive) return   // failsafe 已触发过 / 之前的迟到回调
+        testActive = false
+        cancelTestFailsafe()
+        testRecording = false
+        val ok = text.isNotBlank()
+        AppLog.i("VoiceTest", if (ok) "测试成功：$text" else "测试结束：无识别结果")
+        resetTestUi()
+        if (isFinishing) return
+        val dialog = if (ok) {
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.test_ok_title))
+                .setMessage(getString(R.string.test_ok_fmt, text.trim()))
+                .setPositiveButton(getString(R.string.action_ok), null)
+                .create()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle(getString(R.string.test_fail_title))
+                .setMessage(getString(R.string.test_fail_msg))
+                .setPositiveButton(getString(R.string.action_ok), null)
+                .create()
+        }
+        dialog.show()
+    }
+
+    private fun resetTestUi() {
+        testRecognizer?.destroy()
+        testRecognizer = null
+        testThread = null
+        testActive = false
+        testBtn.text = getString(R.string.test_voice)
+    }
+
+    /** 无结果/错误回调兜底：到点仍无结论则销毁识别器并提示（个别 ROM stop 后不回调）。 */
+    private fun scheduleTestFailsafe(delayMs: Long) {
+        cancelTestFailsafe()
+        testFailsafe = Runnable {
+            if (testActive) onTestResult("")
+        }.also { handler.postDelayed(it, delayMs) }
+    }
+
+    private fun cancelTestFailsafe() {
+        testFailsafe?.let { handler.removeCallbacks(it) }
+        testFailsafe = null
+    }
+
+    /** 麦克风权限引导（与投屏页同文案）：提示 + 跳本应用系统设置页。 */
+    private fun showMicDialog() {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.mic_perm_title))
+            .setMessage(getString(R.string.mic_perm_msg))
+            .setPositiveButton(getString(R.string.btn_open_app_settings)) { _, _ ->
+                runCatching { startActivity(VoiceEngines.appPermissionSettings(this)) }
+                    .onFailure { Toast.makeText(this, getString(R.string.open_settings_fail), Toast.LENGTH_SHORT).show() }
+            }
+            .setNegativeButton(getString(R.string.action_ok), null)
+            .create()
+        if (!isFinishing) dialog.show()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        cancelTestFailsafe()
+        testRecording = false
+        testRecognizer?.destroy()
+        testRecognizer = null
     }
 }

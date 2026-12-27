@@ -49,6 +49,28 @@ class MouseMapperTest {
             -500f, 400f, coerceToBounds = true)!!
         assertEquals(0.0, nx2, 1e-9)
     }
+
+    // ── T77：空白区判定（触点是否在画面视图矩形内） ──
+
+    @Test
+    fun insideRectBasics() {
+        // 视图窗口坐标 (0,100) 尺寸 1080x600
+        assertTrue(MouseMapper.insideRect(540f, 400f, 0, 100, 1080, 600))
+        // 左/上边界内（闭），右/下边界外（开）
+        assertTrue(MouseMapper.insideRect(0f, 100f, 0, 100, 1080, 600))
+        assertTrue(MouseMapper.insideRect(1079.9f, 699.9f, 0, 100, 1080, 600))
+        assertFalse(MouseMapper.insideRect(1080f, 400f, 0, 100, 1080, 600))
+        assertFalse(MouseMapper.insideRect(540f, 700f, 0, 100, 1080, 600))
+        assertFalse(MouseMapper.insideRect(-1f, 400f, 0, 100, 1080, 600))
+        assertFalse(MouseMapper.insideRect(540f, 99f, 0, 100, 1080, 600))
+    }
+
+    @Test
+    fun insideRectDegenerateViewIsOutside() {
+        // 视图未布局（0 尺寸）一律视为不在画面内，空白区语义兜底
+        assertFalse(MouseMapper.insideRect(0f, 0f, 0, 0, 0, 0))
+        assertFalse(MouseMapper.insideRect(0f, 0f, 0, 0, 1080, 0))
+    }
 }
 
 class ZoomedMappingTest {

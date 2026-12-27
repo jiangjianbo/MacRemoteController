@@ -281,3 +281,7 @@
       无应用层解，长语音走云端/本地大模型模式（180 秒，已有）。修复覆盖层提示欺骗：
       流式回退后提示仍许诺「可长段连续说话」——新增 onFallback(popup) 通知，投屏页回退
       时切回倒计时文案并启动倒计时；契约固化 docs voice-adapter.md §17。
+- [x] T77 点空白区收起输入法：投屏页空白触摸（工具栏/输入条/状态行背景，画面视图外）
+      此前只被 MouseMapper 图外判 null 静默丢弃，文本框焦点与输入法不动。改为 DOWN 落在
+      videoPane 视图矩形外即整段手势吞掉、抬起时清焦点 + hideSoftInputFromWindow；
+      矩形判定抽 core MouseMapper.insideRect + 2 项单测。

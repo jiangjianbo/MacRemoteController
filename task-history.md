@@ -295,3 +295,11 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       SpeakCountdown（回退服务式则保持点按结束文案）。平台路径无 JVM 可测逻辑，按
       T70/T75 先例契约固化 docs voice-adapter.md §17 + 真机回归（手机随后自行锁屏，
       解锁后按日志步骤复验）。
+- [x] T77 点投屏页空白区收起输入法（用户需求：点空白非投屏区域应去掉文本框焦点以隐藏
+      输入法）：现状梳理——投屏页手势在 Activity.onTouchEvent 统一处理（VideoPane 不消费
+      触摸），空白区触摸此前会走手势分类，最终 MouseMapper.normalized 图外判 null 静默
+      丢弃（不发 Mac，行为侥幸正确），但文本框焦点与输入法保持不动。修复：ACTION_DOWN
+      落在 videoPane 视图矩形外（窗口坐标系 getLocationInWindow 与触点同系比较）→ 整段
+      手势序列吞掉（blankGesture 标志，CANCEL 亦复位），ACTION_UP 时 currentFocus 清焦点
+      + hideSoftInputFromWindow；视频区内触摸路径不变（仍发 Mac 手势）。纯逻辑矩形判定
+      抽 core MouseMapper.insideRect（左闭右开 + 退化视图兜底），新增 2 项单测。

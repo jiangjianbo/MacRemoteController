@@ -91,6 +91,17 @@ object MouseMapper {
         val k = 1.0 / fit
         return (-dxPx * k) to (-dyPx * k)
     }
+
+    /**
+     * 触点是否落在视图矩形内（左闭右开，与像素网格对齐）。窗口坐标系下比较
+     * viewLeft/viewTop 与触点即可（Activity.onTouchEvent 的坐标与 getLocationInWindow 同系）。
+     * T77：画面视图外=手机本地 UI 空白区（工具栏/输入条/状态行），触摸不走 Mac 手势。
+     */
+    fun insideRect(x: Float, y: Float, viewLeft: Int, viewTop: Int,
+                   viewWidth: Int, viewHeight: Int): Boolean =
+        viewWidth > 0 && viewHeight > 0 &&
+            x >= viewLeft && x < viewLeft + viewWidth &&
+            y >= viewTop && y < viewTop + viewHeight
 }
 
 /**

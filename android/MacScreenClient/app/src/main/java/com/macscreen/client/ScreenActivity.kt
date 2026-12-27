@@ -748,6 +748,24 @@ class ScreenActivity : BaseActivity() {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (editPane.visibility == View.VISIBLE) return super.onTouchEvent(event)
+        // T77：DOWN 落在画面视图外（工具栏/输入条/状态行等空白区）= 手机本地 UI 触摸，
+        // 不走 Mac 手势；抬起时文本框失焦并收起输入法，整段手势序列一并吞掉
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            blankGesture = !isInsideVideo(event.x, event.y)
+        }
+        if (blankGesture) {
+            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                blankGesture = false
+                currentFocus?.let { focused ->
+                    focused.clearFocus()
+                    (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                        .hideSoftInputFromWindow(focused.windowToken, 0)
+                }
+            } else if (event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                blankGesture = false
+            }
+            return true
+        }
         val zoomed = videoPane.isZoomed
         val (imgW, imgH) = videoPane.imageSize()
         when (event.actionMasked) {
@@ -860,9 +878,17 @@ class ScreenActivity : BaseActivity() {
     private var panTracking = false
     private var panLastX = 0f
     private var panLastY = 0f
+    // T77：DOWN 落在画面视图外（空白区）的整段手势吞掉，只做本地收键盘/清焦点
+    private var blankGesture = false
 
     private fun width(): Int = videoPane.width
     private fun height(): Int = videoPane.height
+
+    /** 触点是否落在画面视图矩形内（窗口坐标系；视频区外即工具栏/输入条/状态行等空白区）。 */
+    private fun isInsideVideo(x: Float, y: Float): Boolean {
+        val loc = IntArray(2).also { videoPane.getLocationInWindow(it) }
+        return MouseMapper.insideRect(x, y, loc[0], loc[1], videoPane.width, videoPane.height)
+    }
 
     /** 按（是否缩放态）映射坐标并发送鼠标指令；coerce=true 时图外触点钳到图像边缘。 */
     private fun sendMouseMapped(action: String, x: Float, y: Float,

@@ -59,6 +59,10 @@
 
     <string name="voice_listening">Listening…</string>
     <string name="voice_overlay_hint">Tap anywhere to stop — text goes to the cursor</string>
+    <!-- T61 countdown guide for activity-based recognition: 3→1 at the top of the page once the engine dialog opens; pause when it reaches 0 -->
+    <string name="voice_countdown_speak_fmt">🎙 Speak %1$d</string>
+    <string name="voice_countdown_stop">✋ Stop — waiting for result…</string>
+    <string name="voice_overlay_hint_activity">Pause when it reaches 0 and wait for the dialog to close; tap here to cancel</string>
     <string name="voice_too_short">Too short — tap the mic, then speak</string>
     <string name="mic_permission_needed">Microphone permission is required for voice input</string>
     <string name="prev_recording">Previous recording still processing — wait a second</string>

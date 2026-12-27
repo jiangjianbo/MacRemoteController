@@ -79,3 +79,9 @@
       TIMEOUT≥4.7s/NO_SPEECH，TIMEOUT 时说明引擎 5 秒硬限 + 「立刻说短句、说完停顿」）；
       真机逆向确认 MiBrain asr.recv_timeout=5 写死、服务端只在检测到停顿后回结果；manifest 补 RECOGNIZE_SPEECH queries 与跳板 Activity 声明；
       versionCode 15（1.12-t60），dist APK+sidecar 已同步。
+- [x] T61 说话倒计时引导（提交见当日日志）：用户实测「只说三遍（≈3 秒）识别率高、
+      连续说超 5 秒必超时」，新增 SpeakCountdown——界面式识别拉起引擎弹窗后在本应用
+      页面顶部叠加「🎙 请说话 3→2→1→✋ 停，等待结果…」，数到 0 就停顿、留约 1 秒给服务端
+      判定结束，避开 MiBrain 5 秒硬限；接入投屏页 🎤 与设置页测试按钮（仅
+      ActivityVoiceRecognizer 路径，服务式/云端/本地大模型仍点按结束）；
+      versionCode 16（1.13-t61），dist APK+sidecar 已同步。

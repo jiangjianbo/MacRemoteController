@@ -104,6 +104,9 @@ class ScreenActivity : Activity() {
     // 录音中央指示层（大话筒呼吸动画）
     private lateinit var voiceOverlay: LinearLayout
     private lateinit var voiceMicIcon: ImageView
+    private lateinit var voiceOverlayHint: TextView
+    /** T61：界面式识别时的说话倒计时（引擎弹窗弹出后顶部数 3→1，数到 0 就停） */
+    private lateinit var speakCountdown: SpeakCountdown
     private var voicePulse: ObjectAnimator? = null
     // 兜底定时器：部分厂商 ROM（小米等）本地识别 stop 后可能既不回调结果也不回调错误
     private var voiceTimeoutTask: Runnable? = null
@@ -234,6 +237,7 @@ class ScreenActivity : Activity() {
         frame.addView(voiceOverlay, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(frame)
+        speakCountdown = SpeakCountdown(this)
     }
 
     /** 查看模式：画面（含浮动工具栏）+ 单行输入区。 */
@@ -561,7 +565,7 @@ class ScreenActivity : Activity() {
                 setTextColor(0xFFBBBBBB.toInt())
                 gravity = Gravity.CENTER
                 setPadding(dp(24), dp(4), dp(24), 0)
-            })
+            }.also { voiceOverlayHint = it })
             visibility = View.GONE
             setOnClickListener { if (recording) stopVoice() }
         }
@@ -569,6 +573,10 @@ class ScreenActivity : Activity() {
 
     private fun setVoiceOverlay(show: Boolean) {
         voiceOverlay.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) speakCountdown.stop()
+        if (this::voiceOverlayHint.isInitialized) {
+            voiceOverlayHint.text = getString(R.string.voice_overlay_hint)
+        }
         voicePulse?.cancel()
         voicePulse = null
         if (show) {
@@ -1035,6 +1043,12 @@ class ScreenActivity : Activity() {
             recording = true
             voiceStartedAt = SystemClock.elapsedRealtime()
             setVoiceOverlay(true)
+            // T61：界面式识别的收音窗口由引擎控制（5 秒硬限、检测到停顿才回结果），
+            // 用倒计时引导「数到 0 就停」，确保在超时前拿到结果；服务式识别仍是用户点按结束
+            if (recognizer is ActivityVoiceRecognizer) {
+                voiceOverlayHint.text = getString(R.string.voice_overlay_hint_activity)
+                speakCountdown.start()
+            }
             return true
         }
         // 云端 / 本地大模型（T59）：转写端点配置不完整时提前拦截（否则录完才报错，用户以为没反应）
@@ -1236,6 +1250,7 @@ class ScreenActivity : Activity() {
         handler.removeCallbacks(logFlushTask)
         recording = false
         handler.removeCallbacks(pingTask)
+        if (this::speakCountdown.isInitialized) speakCountdown.stop()
         voiceRecognizer?.destroy()
         voiceRecognizer = null
         sendExecutor.shutdownNow()

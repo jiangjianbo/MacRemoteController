@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.12-t60"   // T60 界面式语音识别（绕过 HyperOS 引擎前台麦克风检查）+ 空结果区分「说太久被截断」；设置→应用 可核对
+        versionCode = 16
+        versionName = "1.13-t61"   // T61 界面式识别说话倒计时引导（数到 0 就停，避开引擎 5 秒硬限）；设置→应用 可核对
     }
 
     compileOptions {

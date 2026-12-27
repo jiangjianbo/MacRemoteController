@@ -74,6 +74,8 @@ class SettingsActivity : Activity() {
     private var testActive = false             // 测试进行中（防 failsafe 与迟到回调双触发）
     private var testThread: Thread? = null
     private var testFailsafe: Runnable? = null // 无结果/错误回调兜底
+    /** T61：界面式识别测试时的说话倒计时（引擎弹窗弹出后顶部数 3→1，数到 0 就停） */
+    private lateinit var speakCountdown: SpeakCountdown
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -280,6 +282,7 @@ class SettingsActivity : Activity() {
         root.addView(saveBtn, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         setContentView(scroll)
+        speakCountdown = SpeakCountdown(this)
     }
 
     /** 按选中的语音模式显隐各自的下拉框/表单。 */
@@ -460,6 +463,8 @@ class SettingsActivity : Activity() {
         testBtn.text = getString(R.string.test_voice_listening)
         scheduleTestFailsafe(15_000)
         recognizer.start { text -> onTestResult(text) }
+        // T61：界面式识别由引擎控制收音窗口（5 秒硬限），顶部倒计时引导「数到 0 就停」
+        if (recognizer is ActivityVoiceRecognizer) speakCountdown.start()
     }
 
     /** 云端转写测试：用表单里的 URL/Key/Model（未保存值）现场转写一段录音。 */
@@ -554,6 +559,7 @@ class SettingsActivity : Activity() {
     /** 聆听中再点一次 = 结束：本地等结果回调，云端停录音线程收尾转写。 */
     private fun endVoiceTest() {
         testRecording = false
+        if (this::speakCountdown.isInitialized) speakCountdown.stop()
         testRecognizer?.stop()
     }
 
@@ -589,6 +595,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun resetTestUi() {
+        if (this::speakCountdown.isInitialized) speakCountdown.stop()
         testRecognizer?.destroy()
         testRecognizer = null
         testThread = null
@@ -641,6 +648,7 @@ class SettingsActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         cancelTestFailsafe()
+        if (this::speakCountdown.isInitialized) speakCountdown.stop()
         testRecording = false
         testRecognizer?.destroy()
         testRecognizer = null

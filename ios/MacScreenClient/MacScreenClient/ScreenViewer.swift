@@ -3,6 +3,8 @@ import UIKit
 
 /// 投屏主界面（对齐 Android ScreenActivity）：
 /// 画布 + 底部透明浮动工具栏 + 单行输入条 + 语音覆盖层 + 窗口列表 sheet + 全屏多行编辑。
+/// T66 HIG：工具栏按钮 ≥44pt 触控目标；新增全屏模式（对齐 Android T49，隐藏输入区/工具栏，
+/// 右上角浮动退出）；页面级输入条用语义色（随亮暗），画面内容层保持白字+半透明衬底。
 struct ScreenViewer: View {
     @EnvironmentObject var session: SessionModel
     @EnvironmentObject var settings: AppSettings
@@ -10,10 +12,8 @@ struct ScreenViewer: View {
     @State private var inputText = ""
     @State private var multilineMode = false
     @State private var showWindows = false
+    @State private var fullscreenMode = false   // T66：全屏模式（对齐 Android T49）
     @State private var voice = VoiceManager()
-
-    /// 输入条字体（与 UITextView 内部一致，用于回绕行数计算）
-    private let inputFont = UIFont.systemFont(ofSize: 15)
 
     var body: some View {
         ZStack {
@@ -45,16 +45,39 @@ struct ScreenViewer: View {
             ScreenCanvas(session: session)
                 .edgesIgnoringSafeArea(.all)
 
-            VStack(spacing: 4) {
-                toolbar
-                InputBar(text: $inputText, voice: voice,
-                         onMultiline: { multilineMode = true },
-                         onSend: sendInput)
+            if !fullscreenMode {
+                VStack(spacing: 4) {
+                    toolbar
+                    InputBar(text: $inputText, voice: voice,
+                             onMultiline: { multilineMode = true },
+                             onSend: sendInput)
+                }
+                .padding(.bottom, 2)
             }
-            .padding(.bottom, 2)
 
             if session.recording { VoiceOverlay(voice: voice) }
         }
+        // 全屏模式右上角浮动退出按钮（半透明衬底保证浅色画面上可读）
+        .overlay(
+            Group {
+                if fullscreenMode {
+                    Button {
+                        fullscreenMode = false
+                    } label: {
+                        Image(systemName: "arrow.down.right.and.arrow.up.left")
+                            .font(.system(size: 20, weight: .medium))
+                            .foregroundColor(.white)
+                            .frame(width: 44, height: 44)
+                            .background(Color.black.opacity(0.4))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .accessibility(label: Text(LocalizedStringKey("cd_exit_fullscreen")))
+                    .padding(.trailing, 12)
+                }
+            },
+            alignment: .topTrailing
+        )
+        .padding(.top, fullscreenMode ? 8 : 0)
         .sheet(isPresented: $showWindows) {
             WindowsSheet(windows: session.windows) { win in
                 session.send(Requests.activateWindow(win.id))
@@ -63,7 +86,7 @@ struct ScreenViewer: View {
         }
     }
 
-    // MARK: 浮动工具栏（SF Symbols 均为 iOS 13 可用，语义与 T38 Android 矢量图标一致）
+    // MARK: 浮动工具栏（SF Symbols 均为 iOS 13+ 可用，语义与 T38 Android 矢量图标一致）
 
     private var toolbar: some View {
         HStack(spacing: 0) {
@@ -79,6 +102,10 @@ struct ScreenViewer: View {
                 showWindows = true
             }
             iconButton("arrow.clockwise", "cd_rotate", tint: .white) { rotateScreen() }
+            // T66：进入全屏（对齐 Android T49；全屏态隐藏工具栏/输入条，右上角浮动退出）
+            iconButton("arrow.up.left.and.arrow.down.right", "cd_fullscreen", tint: .white) {
+                fullscreenMode = true
+            }
             iconButton("wifi.slash", "cd_disconnect", tint: .white) { session.disconnect() }
             Spacer(minLength: 0)
             if session.zoomed {
@@ -98,13 +125,14 @@ struct ScreenViewer: View {
             Image(systemName: systemName)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(tint)
-                .frame(width: 36, height: 30)
+                .frame(minWidth: 44, minHeight: 44)   // T66 HIG：≥44pt 触控目标（此前 36×30）
                 .contentShape(Rectangle())
         }
         .accessibility(label: Text(LocalizedStringKey(labelKey)))
     }
 
-    /// 横竖屏切换：iOS 13 无公开 API，用广泛使用的 orientation 写入 + 尝试旋转。
+    /// 横竖屏切换：iOS 16 的 UIWindow.requestGeometryUpdate 需要 iOS 16 SDK（本机工具链
+    /// Xcode 13.4.1 只有 iOS 15.5 SDK），暂沿用 orientation 写入 + 尝试旋转；工具链升级后迁移。
     private func rotateScreen() {
         let current = UIDevice.current.orientation
         let target: UIInterfaceOrientation =
@@ -136,7 +164,8 @@ struct InputBar: View {
     /// 输入条高度：空 1 行起，3 行封顶（>3 行直接切多行模式）。SwiftUI 对
     /// representable 的 UITextView 不采 intrinsic 尺寸（iOS 13~15），必须显式 frame。
     @State private var barHeight: CGFloat = 34
-    private let font = UIFont.systemFont(ofSize: 15)
+    /// T66：Dynamic Type——正文用系统首选字号（并随设置缩放），回绕行数计算同步受益
+    private let font = UIFont.preferredFont(forTextStyle: .body)
 
     var body: some View {
         HStack(spacing: 4) {
@@ -158,16 +187,17 @@ struct InputBar: View {
             } label: {
                 Image(systemName: "paperplane.fill")
                     .font(.system(size: 17))
-                    .foregroundColor(Color.black.opacity(0.8))
-                    .frame(width: 36, height: 34)
+                    .foregroundColor(.primary)
+                    .frame(minWidth: 44, minHeight: 44)   // T66 HIG：≥44pt 触控目标
                     .contentShape(Rectangle())
             }
             .accessibility(label: Text(LocalizedStringKey("cd_send")))
         }
         .padding(.horizontal, 4)
-        // 整条白色输入区（对齐 Android BottomBar）：纸飞机图标是黑色的，
-        // 浮在深色画布上会不可见，白底必须覆盖到按钮。
-        .background(Color.white)
+        .frame(minHeight: 44)
+        // T66：整条输入区用语义色（系统背景色，随亮暗），文字/图标用主文字色——
+        // 此前写死白底黑字，深色模式下刺眼且不符合 HIG
+        .background(Color(UIColor.systemBackground))
     }
 }
 
@@ -185,7 +215,7 @@ struct Toast: ViewModifier {
             content
             if let msg = message {
                 Text(msg)
-                    .font(.system(size: 13))
+                    .font(.footnote)   // T66：Dynamic Type 文本样式
                     .foregroundColor(.white)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Color.black.opacity(0.8))

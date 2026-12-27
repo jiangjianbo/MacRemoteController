@@ -70,3 +70,9 @@
 "err_no_speech_permission" = "Speech recognition not authorized — enable it in Settings";
 "err_speech_unavailable" = "Speech recognition unavailable for this language";
 "err_cloud_url_empty" = "Configure the cloud transcription URL in Settings first";
+/* T66 UI 规范化 */
+"cd_fullscreen" = "Fullscreen";
+"cd_exit_fullscreen" = "Exit fullscreen";
+"cd_close" = "Close";
+"qr_hint" = "Scan the pairing QR code shown on the Mac";
+"my_macs_delete" = "Delete";

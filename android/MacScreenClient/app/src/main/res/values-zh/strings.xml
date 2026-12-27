@@ -144,8 +144,6 @@
     <string name="style_raw">直接POST WAV</string>
     <string name="submit_auto_return">发送后自动回车（submit）</string>
     <string name="debug_log_upload">把调试日志上报给电脑端</string>
-    <string name="btn_save">保存设置</string>
-    <string name="saved">已保存</string>
 
     <string name="diag_summary_none">本地识别：不可用——本机没有注册任何语音识别服务</string>
     <string name="diag_summary_default_unset">本地识别：不可用——系统未设置默认语音识别服务</string>
@@ -234,4 +232,11 @@
     <!-- T62 局域网发现错误结构化（NsdDiscovery 只上报种类+错误码，文案本地化） -->
     <string name="nsd_start_failed_fmt">发现启动失败 (err=%1$d)</string>
     <string name="nsd_resolve_failed_fmt">解析失败：%1$s</string>
+    <!-- T66~T68 UI 平台规范改造（Material 3） -->
+    <string name="action_undo">撤销</string>
+    <string name="action_retry">重试</string>
+    <string name="cd_close">关闭</string>
+    <string name="settings_group_voice">语音模式</string>
+    <string name="settings_group_input">输入行为</string>
+    <string name="settings_group_appearance">语言与外观</string>
 </resources>

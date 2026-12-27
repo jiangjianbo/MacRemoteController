@@ -3,6 +3,7 @@ package com.macscreen.client
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.appcompat.app.AppCompatDelegate
 import com.macscreen.core.MacConnection
 import com.macscreen.core.SavedMac
 import com.macscreen.core.voice.CloudTranscriberConfig
@@ -33,6 +34,10 @@ class ClientApp : Application() {
         // T71：日志文件持久化最先初始化——其后所有日志（含崩溃钩子的栈）都进上报文件，
         // 下次启动连接后按游标补报
         AppLog.init(this)
+        // T69：夜间模式真源在 AppCompatDelegate——首个 Activity 创建前按 prefs 预设全局夜模式
+        // （AppLocale.setNight 负责运行期切档；手动覆盖 attachBaseContext 的 uiMode 会被
+        // AppCompatDelegate 的 UNSPECIFIED→FOLLOW_SYSTEM 语义改写，见 AppLocale 类注释）
+        AppCompatDelegate.setDefaultNightMode(AppLocale.toDelegateNightMode(AppLocale.currentNight(this)))
         settings = AppSettings(getSharedPreferences("macscreen", Context.MODE_PRIVATE))
         // T52 适配器选型：启动时获得手机操作系统名称/ROM 版本等画像，据此选适配器
         romProfile = DeviceProfileProbe.profile()

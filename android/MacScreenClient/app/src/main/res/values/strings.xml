@@ -144,8 +144,6 @@
     <string name="style_raw">Raw POST WAV</string>
     <string name="submit_auto_return">Auto-return after send (submit)</string>
     <string name="debug_log_upload">Upload debug logs to the computer</string>
-    <string name="btn_save">Save settings</string>
-    <string name="saved">Saved</string>
 
     <string name="diag_summary_none">On-device: unavailable — no recognition service registered</string>
     <string name="diag_summary_default_unset">On-device: unavailable — no default recognition service set</string>
@@ -234,4 +232,11 @@
     <!-- T62 局域网发现错误结构化（NsdDiscovery 只上报种类+错误码，文案本地化） -->
     <string name="nsd_start_failed_fmt">Discovery failed to start (err=%1$d)</string>
     <string name="nsd_resolve_failed_fmt">Resolve failed: %1$s</string>
+    <!-- T66~T68 UI 平台规范改造（Material 3） -->
+    <string name="action_undo">Undo</string>
+    <string name="action_retry">Retry</string>
+    <string name="cd_close">Close</string>
+    <string name="settings_group_voice">Voice mode</string>
+    <string name="settings_group_input">Input behavior</string>
+    <string name="settings_group_appearance">Language &amp; appearance</string>
 </resources>

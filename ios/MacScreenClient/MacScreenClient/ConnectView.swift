@@ -1,6 +1,8 @@
 import SwiftUI
 
 /// 连接页（对齐 Android MainActivity）：Bonjour 发现列表 + 手动表单 + 扫码配对 + 设置。
+/// T66 HIG：扫码挪到导航栏工具位（44pt）；「我的电脑」删除改标准左滑手势（swipeActions，
+/// 去除常驻垃圾桶按钮）；连接按钮 borderedProminent 主行动层级。
 struct ConnectView: View {
     @EnvironmentObject var session: SessionModel
     @EnvironmentObject var settings: AppSettings
@@ -34,7 +36,7 @@ struct ConnectView: View {
                                 }
                                 Spacer()
                                 if settings.token.isEmpty {
-                                    Text("need_token").font(.system(size: 11)).foregroundColor(.orange)
+                                    Text("need_token").font(.caption2).foregroundColor(.orange)
                                 }
                             }
                         }
@@ -48,29 +50,29 @@ struct ConnectView: View {
                     }
                     ForEach(macs.indices, id: \.self) { i in
                         let mac = macs[i]
-                        HStack {
-                            Button {
-                                // 免扫码直连：专用令牌在 connect 内部从记录读取
-                                settings.host = mac.host
-                                settings.port = mac.port
-                                session.connect(host: mac.host, port: mac.port)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(mac.name.isEmpty ? "\(mac.host):\(mac.port)"
-                                                           : mac.name).foregroundColor(.primary)
-                                    Text(mac.macModel.isEmpty
-                                         ? "\(mac.host):\(mac.port)"
-                                         : "\(mac.macModel) · \(mac.host):\(mac.port)")
-                                        .font(.caption).foregroundColor(.secondary)
-                                }
+                        Button {
+                            // 免扫码直连：专用令牌在 connect 内部从记录读取
+                            settings.host = mac.host
+                            settings.port = mac.port
+                            session.connect(host: mac.host, port: mac.port)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(mac.name.isEmpty ? "\(mac.host):\(mac.port)"
+                                                       : mac.name).foregroundColor(.primary)
+                                Text(mac.macModel.isEmpty
+                                     ? "\(mac.host):\(mac.port)"
+                                     : "\(mac.macModel) · \(mac.host):\(mac.port)")
+                                    .font(.caption).foregroundColor(.secondary)
                             }
-                            Spacer()
-                            Button(action: {
+                        }
+                        // T66：删除 = 系统标准左滑出现红色删除（对齐 interaction.md §8.7），
+                        // 完全滑过即删；不再放常驻垃圾桶按钮占行宽
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
                                 session.removeSavedMac(host: mac.host, port: mac.port)
-                            }) {
-                                Image(systemName: "trash")
-                                    .foregroundColor(.red)
-                            }.buttonStyle(PlainButtonStyle())
+                            } label: {
+                                Label("my_macs_delete", systemImage: "trash")
+                            }
                         }
                     }
                 }
@@ -87,10 +89,11 @@ struct ConnectView: View {
                     SecureField("field_token", text: $settings.token)
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
-                    Button("pair_qr") { showQR = true }
                     Button("connect") {
                         session.connect()
                     }
+                    .buttonStyle(.borderedProminent)   // T66：主行动按钮层级
+                    .frame(maxWidth: .infinity, alignment: .center)
                     .disabled(settings.host.isEmpty || settings.token.isEmpty || session.connecting)
                 }
 
@@ -109,6 +112,17 @@ struct ConnectView: View {
                 }
             }
             .navigationBarTitle(Text("app_name"), displayMode: .inline)
+            // T66：扫码为页面级工具动作 → 导航栏工具位（此前挤在表单行里）
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showQR = true
+                    } label: {
+                        Image(systemName: "qrcode.viewfinder")
+                    }
+                    .accessibility(label: Text(LocalizedStringKey("pair_qr")))
+                }
+            }
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .onAppear { discovery.start() }

@@ -53,7 +53,7 @@
 
 - **Mac 端**：`dist/LAN-Mac-Controller.app`（LSUIElement 菜单栏应用，双击启动）或 `--daemon` 后台（可配 launchd 开机启动）；release/debug 双包共存。权限归属与 mock 降级见 [mac-agent details](subsystems/mac-agent/details/permissions-and-mock.md)。
 - **Android 端**：APK 经 Mac 扫码下载或常规渠道安装；versionCode 演进见 task-history。
-- **iOS 端**：部署目标 iOS 13.0；真机用 Xcode 自动签名（免费账号 7 天有效）；模拟器可跑 e2e（相机/麦克风不可用）。
+- **iOS 端**：部署目标 iOS 16.0（T68 起）；真机用 Xcode 自动签名（免费账号 7 天有效）；模拟器可跑 e2e（相机/麦克风不可用）。
 - **CI**：打 tag 触发 GitHub Actions（`.github/workflows/release.yml`）跑统一 `scripts/build.sh`，产物挂 Release。
 
 ## 6. 上级详细设计范围声明

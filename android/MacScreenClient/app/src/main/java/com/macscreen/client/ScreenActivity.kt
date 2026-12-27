@@ -2,7 +2,6 @@ package com.macscreen.client
 
 import android.animation.ObjectAnimator
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -14,18 +13,25 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.macscreen.core.CloseReason
 import com.macscreen.core.GestureClassifier
 import com.macscreen.core.MacConnection
@@ -64,6 +70,8 @@ class ScreenActivity : BaseActivity() {
     private lateinit var statusText: TextView
     private lateinit var screenPane: LinearLayout
     private lateinit var editPane: LinearLayout
+    // Snackbar 锚点（根 Frame）：连接失败重试/发送失败等瞬时反馈（T66 替代 Toast 弹错）
+    private lateinit var rootFrame: View
     // openViewer 回填长文本时置位，抑制 TextWatcher 立即弹回多行模式
     private var paneSyncing = false
     private lateinit var inputEdit: EditText
@@ -154,14 +162,14 @@ class ScreenActivity : BaseActivity() {
 
     // 沉浸式全屏：隐藏系统状态栏/导航栏。否则手机顶栏会盖住画面顶部——
     // 缩放平移后 Mac 菜单栏落在画面最上沿时，被系统顶栏遮挡的区域点不到。
+    // T66：改用 WindowInsetsController（systemUiVisibility 已废弃，targetSdk 35 下部分标记失效）
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            window.decorView.systemUiVisibility =
-                (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN
-                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -222,7 +230,8 @@ class ScreenActivity : BaseActivity() {
             .build().lineCount
     }
 
-    /** 浮动工具栏/图标按钮：矢量图标（白 tint 可动态改色），附 contentDescription（无障碍 + 多语言）。 */
+    /** 浮动工具栏/图标按钮：矢量图标（白 tint 可动态改色），附 contentDescription（无障碍 + 多语言）。
+     *  T66：最小 48dp 触控目标（M3 规范，此前 0 偏小）；视觉仍为透明底小图标。 */
     private fun iconButton(iconRes: Int, cdRes: Int, padX: Int = 8, padY: Int = 6): ImageButton =
         ImageButton(this).apply {
             setImageResource(iconRes)
@@ -230,12 +239,13 @@ class ScreenActivity : BaseActivity() {
             contentDescription = getString(cdRes)
             setBackgroundColor(Color.TRANSPARENT)
             setPadding(dp(padX), dp(padY), dp(padX), dp(padY))
-            minimumWidth = 0
-            minimumHeight = 0
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
         }
 
     private fun buildUi() {
         val frame = FrameLayout(this)
+        rootFrame = frame
         frame.addView(buildScreenPane(), FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(buildEditPane(), FrameLayout.LayoutParams(
@@ -286,17 +296,21 @@ class ScreenActivity : BaseActivity() {
         screenPane.addView(videoArea, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // 底部单行输入区：输入框占大部分面积 + 发送图标按钮
-        // T62：背景与文字取主题属性——随系统亮暗与厂商主题，不再写死亮色
+        // 底部单行输入区（T66 M3）：圆角胶囊输入条悬浮于页面（外边距+圆角描边），
+        // 输入框透明无下划线，发送为圆形主色按钮（≥48dp 触控目标）
         inputBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(UiTheme.background(this@ScreenActivity))
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.bg_input_bar)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
         }
         inputEdit = EditText(this).apply {
             hint = getString(R.string.hint_input)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                         android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             maxLines = 3
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(dp(12), dp(10), dp(4), dp(10))
             setTextColor(UiTheme.text(this@ScreenActivity))
             setHintTextColor(UiTheme.textSecondary(this@ScreenActivity))
             addTextChangedListener(object : android.text.TextWatcher {
@@ -328,14 +342,18 @@ class ScreenActivity : BaseActivity() {
         }
         inputBar.addView(inputEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        // 输入条背景随主题，发送图标 tint 用主题主文字色保证可见
+        // 圆形主色发送按钮（bg_send_circle）：白图标 on onAccent 主色（M3 filled 层级）
         sendBtn = iconButton(R.drawable.ic_send, R.string.cd_send).apply {
-            setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.text(this@ScreenActivity)))
+            setBackgroundResource(R.drawable.bg_send_circle)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.onAccent(this@ScreenActivity)))
         }
         sendBtn.setOnClickListener { sendText() }
         inputBar.addView(sendBtn)
         screenPane.addView(inputBar, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(12), dp(8), dp(12), dp(4))
+        })
 
         statusText = TextView(this).apply {
             text = getString(R.string.connecting)
@@ -344,16 +362,20 @@ class ScreenActivity : BaseActivity() {
             // T62：状态行随主题（亮色主题深字浅底、深色主题浅字深底）
             setTextColor(UiTheme.textSecondary(this@ScreenActivity))
             setBackgroundColor(UiTheme.background(this@ScreenActivity))
+            // T66：高度随内容（单行/两行提示都不裁切）
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }
         screenPane.addView(statusText, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(24)))
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return screenPane
     }
 
     private lateinit var toolbarRow: LinearLayout
+    // T66：48dp 触控目标下窄屏（含缩放态还原按钮）可能超宽——外包横向滚动兜底
+    private lateinit var toolbarScroll: HorizontalScrollView
 
     /** 画面底部透明浮动工具栏：靠左 [回车开关 多行 语音 窗口 横竖屏 断开]，靠右 [还原(动态)]。 */
-    private fun buildFloatingToolbar(): LinearLayout {
+    private fun buildFloatingToolbar(): HorizontalScrollView {
         toolbarRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(0x40000000)  // 半透明衬底，白图标在浅色画面上也可读
@@ -406,7 +428,13 @@ class ScreenActivity : BaseActivity() {
             }
         }
         toolbarRow.addView(resetBtn)
-        return toolbarRow
+        toolbarScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(Color.TRANSPARENT)
+            addView(toolbarRow, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        return toolbarScroll
     }
 
     /** 多行编辑模式：顶部工具栏（回车开关/返回查看/语音/发送[高亮]）+ 全屏编辑框。 */
@@ -467,12 +495,12 @@ class ScreenActivity : BaseActivity() {
     }
 
     private fun syncSubmitButtons() {
-        val on = app.settings.voiceSubmit
+        // 开启态高亮：画面衬底上用恒定绿（内容层白字/衬底例外，interaction.md §8.3），
+        // 编辑页（主题背景上）用主题主色（T66 语义色）
         submitBtn.setImageTintList(android.content.res.ColorStateList.valueOf(
-            if (on) 0xFF4CAF50.toInt() else Color.WHITE))
-        // 编辑页工具栏在主题背景上：常态用主文字色（白图标会隐形），开启态仍用绿色高亮
+            if (app.settings.voiceSubmit) 0xFF4CAF50.toInt() else Color.WHITE))
         submitBtn2.setImageTintList(UiTheme.tint(
-            if (on) 0xFF4CAF50.toInt() else UiTheme.text(this)))
+            if (app.settings.voiceSubmit) UiTheme.accent(this) else UiTheme.text(this)))
     }
 
     /** 多行编辑模式 ↔ 查看模式切换（文本互通）。 */
@@ -523,7 +551,7 @@ class ScreenActivity : BaseActivity() {
     private fun setFullscreenMode(on: Boolean) {
         fullscreenMode = on
         inputBar.visibility = if (on) View.GONE else View.VISIBLE
-        toolbarRow.visibility = if (on) View.GONE else View.VISIBLE
+        toolbarScroll.visibility = if (on) View.GONE else View.VISIBLE
         exitFullscreenBtn.visibility = if (on) View.VISIBLE else View.GONE
         syncStatusVisibility()
     }
@@ -601,11 +629,11 @@ class ScreenActivity : BaseActivity() {
     }
 
     private fun syncVoiceButtons() {
-        // 录音中图标转红提示；查看模式白（画面衬底上）/ 多行模式主文字色（主题背景上）
+        // 录音中图标转红提示：查看模式恒定红（画面衬底上，内容层例外）/
+        // 多行模式语义错误色（T66，主题背景上）
         if (recording) {
-            val red = android.content.res.ColorStateList.valueOf(0xFFE53935.toInt())
-            voiceBtn.setImageTintList(red)
-            voiceBtn2.setImageTintList(red)
+            voiceBtn.setImageTintList(android.content.res.ColorStateList.valueOf(0xFFE53935.toInt()))
+            voiceBtn2.setImageTintList(UiTheme.tint(UiTheme.error(this)))
         } else {
             voiceBtn.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE))
             voiceBtn2.setImageTintList(UiTheme.tint(UiTheme.text(this)))
@@ -674,10 +702,13 @@ class ScreenActivity : BaseActivity() {
                 handler.post {
                     connecting = false
                     // T62：按结构化错误码本地化（core 异常只带码；套接字等原样展示 message）
-                    statusText.text = getString(R.string.connect_failed_fmt, ErrorTexts.connect(this@ScreenActivity, e))
-                    if (!isFinishing) Toast.makeText(this@ScreenActivity,
-                        getString(R.string.connect_failed_fmt, ErrorTexts.connect(this@ScreenActivity, e)),
-                        Toast.LENGTH_LONG).show()
+                    val msg = getString(R.string.connect_failed_fmt,
+                        ErrorTexts.connect(this@ScreenActivity, e))
+                    statusText.text = msg
+                    // T66：M3 错误反馈 = Snackbar + 重试动作（替代一次性 Toast）
+                    if (!isFinishing) Snackbar.make(rootFrame, msg, Snackbar.LENGTH_LONG)
+                        .setAction(getString(R.string.action_retry)) { connect() }
+                        .show()
                 }
             }
         }.start()
@@ -917,7 +948,7 @@ class ScreenActivity : BaseActivity() {
         // 每次连接只弹一次确认框；按钮常驻可点
         if (updatePromptShown || isFinishing) return
         updatePromptShown = true
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.update_found_title))
             .setMessage(getString(R.string.update_found_msg,
                 ack.apkVersion ?: "", ApkUpdater.installedVersionName(this)))
@@ -989,8 +1020,9 @@ class ScreenActivity : BaseActivity() {
             try {
                 app.connection?.send(bytes)
             } catch (e: Exception) {
-                handler.post { Toast.makeText(this,
-                    getString(R.string.send_failed_fmt, e.message), Toast.LENGTH_SHORT).show() }
+                // T66：发送失败 Snackbar（可滑动关闭，样式随 M3 主题）
+                handler.post { if (!isFinishing) Snackbar.make(rootFrame,
+                    getString(R.string.send_failed_fmt, e.message), Snackbar.LENGTH_LONG).show() }
             }
         }
     }
@@ -1004,23 +1036,44 @@ class ScreenActivity : BaseActivity() {
                 Toast.makeText(this, getString(R.string.no_windows), Toast.LENGTH_SHORT).show()
                 return@post
             }
-            // 只显示窗口标题（无标题回退应用名）；标题可能是长命令行，限 2 行省略
-            val items = list.map { w ->
-                (if (w.title.isNotBlank()) w.title else w.appName).ifBlank { getString(R.string.untitled) }
+            // T66 M3：BottomSheet 列表（此前 AlertDialog）——48dp 行高、语义色文字、下滑关闭
+            val sheet = BottomSheetDialog(this)
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(16))
             }
-            val adapter = object : android.widget.ArrayAdapter<String>(
-                this, android.R.layout.simple_list_item_1, items) {
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val v = super.getView(position, convertView, parent) as android.widget.TextView
-                    v.maxLines = 2
-                    v.ellipsize = android.text.TextUtils.TruncateAt.END
-                    return v
-                }
+            container.addView(TextView(this).apply {
+                text = getString(R.string.win_dialog_title)
+                textSize = 16f
+                setTextColor(UiTheme.text(this@ScreenActivity))
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(dp(12), dp(12), dp(12), dp(8))
+            })
+            val ripple = TypedValue().also {
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
             }
-            AlertDialog.Builder(this)
-                .setTitle(getString(R.string.win_dialog_title))
-                .setAdapter(adapter) { _, which -> send(Requests.activateWindow(list[which].id)) }
-                .show()
+            list.forEach { w ->
+                // 只显示窗口标题（无标题回退应用名）；标题可能是长命令行，限 2 行省略
+                val title = (if (w.title.isNotBlank()) w.title else w.appName)
+                    .ifBlank { getString(R.string.untitled) }
+                container.addView(TextView(this).apply {
+                    text = title
+                    textSize = 15f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(UiTheme.text(this@ScreenActivity))
+                    gravity = Gravity.CENTER_VERTICAL
+                    minHeight = dp(48)                       // M3 列表行触控目标
+                    setBackgroundResource(ripple.resourceId)
+                    setPadding(dp(16), dp(10), dp(16), dp(10))
+                    setOnClickListener {
+                        send(Requests.activateWindow(w.id))
+                        sheet.dismiss()
+                    }
+                })
+            }
+            sheet.setContentView(container)
+            sheet.show()
         }
     }
 
@@ -1243,7 +1296,7 @@ class ScreenActivity : BaseActivity() {
 
     /** 麦克风权限引导对话框（T53）：提示 + 「去权限设置」跳本应用系统设置页。 */
     private fun showMicPermissionDialog() {
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.mic_perm_title))
             .setMessage(getString(R.string.mic_perm_msg))
             .setPositiveButton(getString(R.string.btn_open_app_settings)) { _, _ ->
@@ -1259,7 +1312,7 @@ class ScreenActivity : BaseActivity() {
      *  跳该引擎包名的系统应用详情页开启麦克风。 */
     private fun showEngineMicPermissionDialog(enginePkg: String?) {
         val engineName = enginePkg ?: getString(R.string.engine_label_default)
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.voice_engine_mic_title))
             .setMessage(getString(R.string.voice_engine_mic_msg, engineName))
             .setPositiveButton(getString(R.string.btn_open_engine_settings)) { _, _ ->
@@ -1274,7 +1327,7 @@ class ScreenActivity : BaseActivity() {
     /** 本地识别环境不可用时的诊断对话框：诊断详情 + 指导 + 「去处理」/「改用云端」。 */
     private fun showVoiceGuideDialog(env: VoiceEnv) {
         val body = "${env.detail}\n\n${env.guidance}"
-        val dialog = AlertDialog.Builder(this)
+        val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(getString(R.string.local_unavailable_title))
             .setMessage(body)
             .setPositiveButton(getString(R.string.action_ok), null)

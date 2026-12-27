@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标前景：108dp 视口（自适应图标安全区约中央 66dp）。
+     图形 = 手机屏幕（圆角竖屏框）+ 内部指向箭头，表达「手机遥控 Mac 屏幕」。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path
+        android:pathData="M42,26 L66,26 A4,4 0 0 1 70,30 L70,78 A4,4 0 0 1 66,82 L42,82 A4,4 0 0 1 38,78 L38,30 A4,4 0 0 1 42,26 Z"
+        android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineJoin="round"/>
+    <path
+        android:pathData="M54,34 L54,50 M46,42 L54,34 L62,42"
+        android:strokeColor="#FFFFFF" android:strokeWidth="4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path
+        android:pathData="M44,60 L56,60 M44,68 L62,68"
+        android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round"/>
+</vector>

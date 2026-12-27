@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.19-t72"   // T72 真机「等待画面」修复：TextureView 需可见绘制才有 SurfaceTexture（T64 隐藏缺陷，被 T70 闪退掩盖）；树上含并行 T67/T68 UI 改造中间态，其提交时 bump 23；设置→应用 可核对
+        versionCode = 24
+        versionName = "1.21-t69"   // T66-T69 两端 UI 平台规范改造（Android Material 3 + iOS 16 HIG）+ 深色失效/设置页下拉崩溃修复；树上并行含未提交的 T73 真机画面几何修复（曾占位 1.20-t73/23）；设置→应用 可核对
     }
 
     compileOptions {

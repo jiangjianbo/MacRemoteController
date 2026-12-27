@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- T62：DeviceDefault 系主题——配色继承系统/厂商主题（HyperOS 等换主题即跟随）。
-     框架的 Theme.DeviceDefault 是恒定深色基座、并不自带 DayNight 变体，
-     亮暗切换靠 values（浅色）/values-night（深色）两份主题 + uiMode 资源限定符；
-     页面内所有颜色经 UiTheme 读主题属性（textColorPrimary 等），不再硬编码。 -->
+<!-- T66：Material 3 主题——配色取 M3 color roles（动态取色/厂商主题随系统），UI 组件为
+     Material 组件体系（MaterialToolbar/RecyclerView/Snackbar/BottomSheet/MaterialSwitch/
+     ExposedDropdownMenu）。亮暗切换沿用 T62 机制：框架的 DayNight 主题在部分 ROM 上
+     不响应系统深色 API，靠 values（浅色）/values-night（深色）两份主题 + uiMode 资源
+     限定符切换（AppLocale 手动覆盖 uiMode 全版本生效）；页面内颜色经 UiTheme 读主题
+     属性（colorOnSurface/colorPrimary 等），不再硬编码。 -->
 <resources>
-    <style name="AppTheme" parent="android:Theme.DeviceDefault.Light.NoActionBar" />
+    <style name="AppTheme" parent="Theme.Material3.Light.NoActionBar" />
 </resources>

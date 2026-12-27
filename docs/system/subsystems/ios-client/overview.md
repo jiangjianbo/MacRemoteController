@@ -13,7 +13,7 @@
 与 Android 端职责一致（连接、渲染、手势映射、文本、语音、发现、扫码）；差异点：
 
 - **语音**：`SFSpeechRecognizer`（本地，语言跟随系统）+ 云端转写（AVAudioRecorder 录音 → WAV → OpenAI 兼容接口）；无 Android 侧的 ROM 适配器问题（iOS 无厂商 ROM 分裂），因此无适配器体系。
-- **部署形态**：部署目标 **iOS 13.0**（无 iOS 14+ 专属 API，覆盖 iPhone 6s 起机型）；真机靠 Xcode 自动签名（免费账号 7 天有效）；模拟器可用 `-autoConnect*` 启动参数跑 e2e。
+- **部署形态**：部署目标 **iOS 16.0**（T68 起，解锁 NavigationStack/swipeActions/presentationDetents 等 HIG 组件；覆盖 iPhone 8/SE2 起机型）；真机靠 Xcode 自动签名（免费账号 7 天有效）；模拟器可用 `-autoConnect*` 启动参数跑 e2e。
 
 ## 边界
 

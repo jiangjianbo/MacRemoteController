@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- T62：深色模式（uiMode 为 night 时资源限定符命中的深色主题变体）。 -->
+<!-- T66：深色模式（uiMode 为 night 时资源限定符命中的深色主题变体）。 -->
 <resources>
-    <style name="AppTheme" parent="android:Theme.DeviceDefault.NoActionBar" />
+    <!-- material 1.12.0 无裸名 Theme.Material3.NoActionBar（仅 Light/Dark/DayNight 变体）；
+         night 限定符下 DayNight.NoActionBar 解析为深色变体。 -->
+    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar" />
 </resources>

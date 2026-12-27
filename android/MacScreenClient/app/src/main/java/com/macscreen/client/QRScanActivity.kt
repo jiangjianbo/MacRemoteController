@@ -20,9 +20,6 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -34,20 +31,17 @@ import java.util.concurrent.Executors
 /**
  * 扫码配对：CameraX 预览 + ML Kit 条码识别。
  * 识别到 macscreen:// 协议二维码后 setResult("content") 并结束。
- * 继承 BaseActivity（语言/深色跟随），手动桥接 androidx Lifecycle 供 CameraX 绑定。
+ * 继承 BaseActivity（语言/深色跟随，T66 起为 AppCompatActivity——自身即 LifecycleOwner，
+ * 生命周期自动分发，CameraX 直接 bindToLifecycle(this)，不再手动桥接）。
  */
-class QRScanActivity : BaseActivity(), LifecycleOwner {
+class QRScanActivity : BaseActivity() {
 
-    private val lifecycleRegistry = LifecycleRegistry(this)
     private val executor = Executors.newSingleThreadExecutor()
     private val mainExecutor = Executor { r -> Handler(Looper.getMainLooper()).post(r) }
     private var done = false
 
-    override fun getLifecycle(): Lifecycle = lifecycleRegistry
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA), 201)
             return
@@ -55,12 +49,7 @@ class QRScanActivity : BaseActivity(), LifecycleOwner {
         startCamera()
     }
 
-    override fun onStart() { super.onStart(); lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START) }
-    override fun onResume() { super.onResume(); lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME) }
-    override fun onPause() { lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE); super.onPause() }
-    override fun onStop() { lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP); super.onStop() }
     override fun onDestroy() {
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         super.onDestroy()
         executor.shutdown()
     }
@@ -88,6 +77,14 @@ class QRScanActivity : BaseActivity(), LifecycleOwner {
             setBackgroundResource(R.drawable.bg_scrim)
             setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
         }
+        // T66：右上角关闭按钮（48dp 触控目标，白 X + 半透明黑衬底——相机内容层恒定样式）
+        val closeBtn = android.widget.ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            setImageTintList(android.content.res.ColorStateList.valueOf(-1))
+            contentDescription = getString(R.string.cd_close)
+            setBackgroundResource(R.drawable.bg_scrim)
+            setOnClickListener { finish() }
+        }
         val frame = FrameLayout(this)
         frame.addView(previewView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -96,6 +93,18 @@ class QRScanActivity : BaseActivity(), LifecycleOwner {
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             setMargins(0, 0, 0, (80 * dp).toInt())
         })
+        frame.addView(closeBtn, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END))
+        // edge-to-edge：预览满屏，关闭按钮用内边距避开状态栏/刘海（T66）
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(closeBtn) { v, insets ->
+            val bars = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            v.setPadding((12 * dp).toInt(), (12 * dp).toInt() + bars.top,
+                (12 * dp).toInt(), (12 * dp).toInt())
+            insets
+        }
         setContentView(frame)
 
         val providerFuture = ProcessCameraProvider.getInstance(this)

@@ -42,6 +42,9 @@ struct GrowingTextField: UIViewRepresentable {
         v.font = font
         v.isScrollEnabled = false
         v.backgroundColor = .clear
+        // T66：语义色文字（输入条背景已随亮暗，深色模式下需 label 色才可见）
+        v.textColor = .label
+        v.adjustsFontForContentSizeCategory = true   // Dynamic Type
         v.delegate = context.coordinator
         context.coordinator.parent = self
         let long = UILongPressGestureRecognizer(target: context.coordinator,
@@ -130,12 +133,12 @@ struct MultilineEditor: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 iconButton("arrow.turn.down.left", "cd_submit",
-                           tint: settings.voiceSubmit ? .green : Color.white.opacity(0.7)) {
+                           tint: settings.voiceSubmit ? .accentColor : Color.secondary) {
                     settings.voiceSubmit.toggle()
                 }
-                iconButton("eye", "cd_singleline", tint: .white) { onExit() }
+                iconButton("eye", "cd_singleline", tint: .primary) { onExit() }
                 iconButton("mic", "cd_voice",
-                           tint: session.recording ? .red : Color.white.opacity(0.7)) {
+                           tint: session.recording ? .red : Color.primary) {
                     voice.toggle(session: session, settings: settings)
                 }
                 Spacer(minLength: 0)
@@ -145,9 +148,9 @@ struct MultilineEditor: View {
                     Image(systemName: "paperplane.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.white)
-                        .padding(.horizontal, 22).padding(.vertical, 7)
-                        .background(Color(red: 0.12, green: 0.53, blue: 0.90))   // 高亮默认按钮蓝
-                        .cornerRadius(6)
+                        .padding(.horizontal, 18)
+                        .frame(minWidth: 44, minHeight: 44)   // T66 HIG：≥44pt 触控目标
+                        .background(Color.accentColor, in: Capsule())   // T66：语义强调色（此前硬编码蓝）
                 }
                 .accessibility(label: Text(LocalizedStringKey("cd_send")))
                 .padding(.trailing, 4)
@@ -156,7 +159,9 @@ struct MultilineEditor: View {
 
             FullscreenTextView(text: $text)
         }
-        .background(Color.black.edgesIgnoringSafeArea(.all))
+        // T66：页面级背景/文字改语义色（随亮暗），此前写死黑底白字
+        .background(Color(UIColor.systemBackground).edgesIgnoringSafeArea(.all))
+        .preferredColorScheme(nil)
     }
 
     private func sendAll() {
@@ -172,7 +177,7 @@ struct MultilineEditor: View {
             Image(systemName: systemName)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(tint)
-                .frame(width: 40, height: 34)
+                .frame(minWidth: 44, minHeight: 44)   // T66 HIG：≥44pt 触控目标（此前 40×34）
                 .contentShape(Rectangle())
         }
         .accessibility(label: Text(LocalizedStringKey(labelKey)))
@@ -185,10 +190,11 @@ struct FullscreenTextView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UITextView {
         let v = UITextView()
-        v.font = .systemFont(ofSize: 16)
+        // T66：Dynamic Type 正文样式 + 语义色（背景随亮暗走）
+        v.font = .preferredFont(forTextStyle: .body)
+        v.adjustsFontForContentSizeCategory = true
         v.backgroundColor = .clear
-        v.textColor = .white
-        v.keyboardAppearance = .dark
+        v.textColor = .label
         v.autocorrectionType = .no
         v.delegate = context.coordinator
         context.coordinator.parent = self
@@ -258,9 +264,14 @@ struct WindowsSheet: View {
                 }
             }
             .navigationBarTitle(Text("cd_windows"), displayMode: .inline)
-            .navigationBarItems(trailing: Button(action: {
-                presentation.wrappedValue.dismiss()
-            }) { Text("cancel") })
+            // T66：navigationBarItems 已废弃 → 标准 toolbar 工具位取消按钮
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(action: {
+                        presentation.wrappedValue.dismiss()
+                    }) { Text("cancel") }
+                }
+            }
         }
         .navigationViewStyle(StackNavigationViewStyle())
     }
@@ -280,9 +291,10 @@ struct VoiceOverlay: View {
                     .foregroundColor(.white)
                     .modifier(Breathing())
                 Text("voice_listening")
-                    .font(.system(size: 20)).foregroundColor(.white)
+                    .font(.title3)   // T66：Dynamic Type 文本样式
+                    .foregroundColor(.white)
                 Text("voice_overlay_hint")
-                    .font(.system(size: 13)).foregroundColor(Color.white.opacity(0.7))
+                    .font(.footnote).foregroundColor(Color.white.opacity(0.7))
                     .multilineTextAlignment(.center).padding(.horizontal, 24)
             }
         }

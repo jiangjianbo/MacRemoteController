@@ -70,3 +70,9 @@
 "err_no_speech_permission" = "语音识别未授权——请在系统设置中开启";
 "err_speech_unavailable" = "当前语言没有可用的语音识别服务";
 "err_cloud_url_empty" = "请先在设置中配置云端转写地址";
+/* T66 UI 规范化 */
+"cd_fullscreen" = "进入全屏";
+"cd_exit_fullscreen" = "退出全屏";
+"cd_close" = "关闭";
+"qr_hint" = "扫描电脑端显示的配对二维码";
+"my_macs_delete" = "删除";

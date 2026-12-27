@@ -8,21 +8,26 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
+import androidx.appcompat.app.AppCompatDelegate
 import com.macscreen.core.AppLanguage
 import java.util.Locale
 
 /**
- * 界面语言与深色模式的「跟随系统 / 手动指定」（T62）。
+ * 界面语言与深色模式的「跟随系统 / 手动指定」（T62；T69 深色改走 AppCompatDelegate）。
  *
  * 语言：默认跟随系统语言——系统切语言时 Activity 自动重建，界面同步切换。用户手动指定后：
  *  - API 33+：交给系统 [LocaleManager.setApplicationLocales]（系统持久化、自动重建页面、
  *    与「系统设置 → 应用语言」互通），本类只读不存；
  *  - API 26~32：存 SharedPreferences，在 attachBaseContext 用 createConfigurationContext 覆盖
  *    locale；栈里未重建的页面回到前台时按 [signature] 的变化自行重建（见 [BaseActivity]）。
- * 深色模式：默认跟随系统；手动指定后全版本经 attachBaseContext 覆盖 uiMode（走
- * values/values-night 主题资源限定符），API 31+ 同时同步系统 per-app 状态清除残留
- * （部分厂商 ROM 不响应系统设置，渲染统一由本应用控制）；跟随系统时系统亮暗切换由
- * Activity 重建自然生效。
+ * 深色模式：默认跟随系统；手动值经 [AppCompatDelegate.setDefaultNightMode]（App 级唯一真源）
+ * 应用到 values/values-night 主题资源限定符——冷启动由 [ClientApp.onCreate] 预设，切档由
+ * [setNight] 同步，delegate 自动重建受影响页面。T69 修正：基类换成 AppCompatActivity 后
+ * **不能**再在 attachBaseContext 手动覆盖 uiMode——AppCompatDelegate.attachBaseContext2 对
+ * 未设置 delegate 夜模式的 App 按 UNSPECIFIED→FOLLOW_SYSTEM 语义从 application 级配置重算
+ * 夜间位，手动覆盖会被改写为浅色（API 29 模拟器四象限实测暴露，T62 时代基类是纯 Activity
+ * 无此干扰）。API 31+ 切档时仍同步系统 per-app 状态清除残留（部分厂商 ROM 不响应系统设置，
+ * 渲染统一由本应用控制）。
  *
  * 语音识别语言随界面语言走，取 [effective]（见 SpeechLanguage）。
  */
@@ -88,38 +93,39 @@ object AppLocale {
                NIGHT_NO to context.getString(R.string.night_light),
                NIGHT_YES to context.getString(R.string.night_dark))
 
+    /** AppLocale 值制 → AppCompatDelegate 夜模式值制（T69）：0=跟随系统 / 1=浅色 / 2=深色。 */
+    fun toDelegateNightMode(mode: Int): Int = when (mode.coerceIn(NIGHT_AUTO, NIGHT_YES)) {
+        NIGHT_NO -> AppCompatDelegate.MODE_NIGHT_NO
+        NIGHT_YES -> AppCompatDelegate.MODE_NIGHT_YES
+        else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+    }
+
     /**
-     * 切换深色模式。实际渲染由 [wrap] 按 prefs 覆盖（见其注释），调用方需 recreate 当前页，
-     * 其余页面回到前台时自动重建；API 31+ 仍同步系统 per-app 状态——清除之前经
-     * setApplicationNightMode 留下的系统侧残留（部分 ROM 侧不生效，但值会持久化）。
+     * 切换深色模式。写入 prefs 后同步 [AppCompatDelegate.setDefaultNightMode]（delegate 自动
+     * 重建受影响页面，当前页无需调用方手动 recreate）；API 31+ 仍同步系统 per-app 状态——
+     * 清除之前经 setApplicationNightMode 留下的系统侧残留（部分 ROM 侧不生效，但值会持久化）。
      */
     fun setNight(context: Context, mode: Int) {
         val normalized = mode.coerceIn(NIGHT_AUTO, NIGHT_YES)
         prefs(context).edit().putInt(KEY_NIGHT, normalized).apply()
+        AppCompatDelegate.setDefaultNightMode(toDelegateNightMode(normalized))
         if (Build.VERSION.SDK_INT >= 31) {
             context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(normalized)
         }
     }
 
     /**
-     * attachBaseContext 用：按手动偏好覆盖 base 的语言 / 深色模式，返回可直接使用的 Context。
-     * 语言：API 33+ 由系统接管，此处只处理更低版本；深色模式：全版本都由本应用覆盖——
-     * UiModeManager.setApplicationNightMode 在部分厂商 ROM（HyperOS 等）上不生效也不重建页面，
-     * 统一以 prefs + uiMode 资源限定符（values/values-night 主题）控制，行为跨 ROM 一致；
-     * 「跟随系统」时不覆盖，系统亮暗切换由 Activity 重建自然生效。
+     * attachBaseContext 用：按手动偏好覆盖 base 的语言，返回可直接使用的 Context。
+     * 语言：API 33+ 由系统接管，此处只处理更低版本。深色模式不在此覆盖（T69）：
+     * 渲染统一走 [AppCompatDelegate.setDefaultNightMode]——UiModeManager.setApplicationNightMode
+     * 在部分厂商 ROM（HyperOS 等）上不生效也不重建页面，且 AppCompatActivity 下手动覆盖 uiMode
+     * 会被 delegate 的 UNSPECIFIED→FOLLOW_SYSTEM 语义改写（见类注释）。
      */
     fun wrap(base: Context): Context {
-        val language = if (Build.VERSION.SDK_INT < 33) languageOverride(base) else null
-        val night = currentNight(base).takeIf { it != NIGHT_AUTO }
-        if (language == null && night == null) return base
+        if (Build.VERSION.SDK_INT >= 33) return base
+        val language = languageOverride(base) ?: return base
         val config = Configuration(base.resources.configuration)
-        if (language != null) config.setLocale(language)
-        if (night != null) {
-            // UiModeManager 的值制(0/1/2)与 Configuration 的夜间位(0x10/0x20)不同，需映射
-            val mask = if (night == NIGHT_YES) Configuration.UI_MODE_NIGHT_YES
-                       else Configuration.UI_MODE_NIGHT_NO
-            config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mask
-        }
+        config.setLocale(language)
         return base.createConfigurationContext(config)
     }
 

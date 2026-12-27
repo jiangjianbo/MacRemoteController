@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T66 左滑删除滑动衬底：colorError 纯色（图标由行的前台前景绘制，衬底只铺色）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="?attr/colorError" />
+</shape>

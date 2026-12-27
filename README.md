@@ -8,7 +8,7 @@
 |---|---|---|
 | Mac 端 | Swift 5.6 / SwiftPM（Network.framework、CGDisplay、CGEvent、CoreImage、launchd、NSMenu） | `mac/MacScreen/` |
 | Android 端 | Kotlin（`:core` 纯 JVM + `:app` Android；NsdManager、SpeechRecognizer、CameraX + ML Kit） | `android/MacScreenClient/` |
-| iOS 端 | Swift/SwiftUI（部署目标 iOS 13.0；`CoreLogic` 跨平台纯 Swift + `MacScreenClient` app；SFSpeechRecognizer、AVFoundation QR、NWConnection/NWBrowser） | `ios/` |
+| iOS 端 | Swift/SwiftUI（部署目标 iOS 16.0；`CoreLogic` 跨平台纯 Swift + `MacScreenClient` app；SFSpeechRecognizer、AVFoundation QR、NWConnection/NWBrowser） | `ios/` |
 | 脚本 | 统一 build/clean、开发期 start/stop、端到端测试 | `scripts/` + 根目录垫片 |
 
 **设计文档**：系统与三端的设计事实（协议契约、安全边界、会话规则、各端内部机制）以 [docs/overview.md](docs/overview.md) 为入口的文档体系为权威（按 [docs/文档规范.md](docs/文档规范.md) 组织）；本 README 只保留使用说明与人工验证清单，与设计文档冲突时以 docs 为准。
@@ -97,7 +97,7 @@ macscreen-agent [--daemon] [--port N] [--mock-capture] [--mock-input]
 
 ## 快速开始（iOS 端）
 
-功能与 Android 端对齐：投屏 + 手势控制、文字/语音发送、窗口列表、自动发现、扫码连接。部署目标 **iOS 13.0**（2019 年 iPhone 6s 起的全部机型均可安装），无 iOS 14+ 专属 API。
+功能与 Android 端对齐：投屏 + 手势控制、文字/语音发送、窗口列表、自动发现、扫码连接。部署目标 **iOS 16.0**（iPhone 8 / SE2 及之后机型均可安装），按 Apple HIG 使用系统组件（NavigationStack 导航、「我的电脑」左滑删除、支持 Dynamic Type 与深浅色语义色）。
 
 ```bash
 ./ios-build.sh              # CoreLogic 单测（29 tests）+ 模拟器构建 → ios/MacScreenClient/build/MacScreenClient.app
@@ -176,6 +176,12 @@ Mock 策略：两端核心逻辑均可在无硬件/无权限环境下验证（Mo
 - [ ] 多语言与外观（T62）：系统语言切 English 全界面变英文（含错误提示）；设置页「语言与外观」手动切语言/深色立即生效且重启保持；系统深色模式切换时界面跟随（厂商主题机验证动态取色继承）；语音识别语言随界面语言切换；API 33+ 真机验证「系统设置→应用语言」与本应用设置互通。
 - [ ] 勾选「开机启动」后重启 Mac，Agent 自动运行。
 - [ ] 手机离开网段（换热点）后连接被拒绝/断开，Mac 日志出现 LAN 拒绝记录。
+- [ ] 平台规范改造（T66~T68）Android：连接页「我的电脑」**左滑出现删除**、删除后 Snackbar
+      可「撤销」；设置页各选项改动**即时生效**（无「保存」按钮，退出重进保持）；投屏页工具栏
+      图标触控不局促（48dp 目标）、连接失败出现可「重试」的 Snackbar；亮暗 × 中英矩阵回归。
+- [ ] 平台规范改造（T66~T68）iOS：「我的电脑」左滑删除；深浅色下输入条/多行编辑随系统色
+      （不再恒白/恒黑）；系统「设置→显示与文字大小→更大字体」时界面文字跟随缩放（Dynamic Type）；
+      扫码页可「取消」关闭；窗口列表为半高 sheet 可下拉展开；投屏页有「全屏」按钮。
 
 ## Android 端闪退排查
 

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T66 左滑删除的垃圾桶图标（白色，叠在 colorError 滑动衬底上）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path
+        android:pathData="M5,7 L19,7 M9,7 L9,5 L15,5 L15,7 M7,7 L8,19 A1,1 0 0 0 9,20 L15,20 A1,1 0 0 0 16,19 L17,7 M10,10 L10,17 M14,10 L14,17"
+        android:strokeColor="#FFFFFF" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

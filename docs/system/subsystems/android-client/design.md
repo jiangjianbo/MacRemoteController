@@ -19,7 +19,10 @@
 └──────────────────────────┘            └────────────────────────────┘
 ```
 
-core 只做「纯映射与编码」，全部 JVM 单测（109）；app 负责系统 API 与页面接线。
+core 只做「纯映射与编码」，全部 JVM 单测（111）；app 负责系统 API 与页面接线。
+界面层用 **Material 3 组件体系**（androidx.appcompat + com.google.android.material，T66 起）：
+各页 MaterialToolbar 承担标题与返回导航；列表 RecyclerView、左滑删除、Snackbar、
+BottomSheet、ExposedDropdownMenu、MaterialSwitch 均取自该库；触控目标一律 ≥48dp。
 
 ## 2. 连接与发现
 
@@ -45,9 +48,10 @@ core 只做「纯映射与编码」，全部 JVM 单测（109）；app 负责系
 
 ## 4. 文本输入界面
 
-- 画面底部透明浮动工具栏（自绘 VectorDrawable 线框图标 + 无障碍 contentDescription）：⏎ 回车开关、≡ 多行、🎤 语音、▦ 窗口列表、⟳ 旋转、✕ 断开；缩放态右端动态 ↺ 还原。
-- 单行输入框 + ➤ 发送到 Mac 焦点文本框；⏎ 亮绿 = 发送后附 Return。
+- 画面底部透明浮动工具栏（自绘 VectorDrawable 线框图标 + 无障碍 contentDescription，触控目标 48dp）：⏎ 回车开关、≡ 多行、🎤 语音、▦ 窗口列表（BottomSheet）、⟳ 旋转、⛶ 全屏、✕ 断开；缩放态右端动态 ↺ 还原。
+- 单行输入条为圆角填充容器（主题语义色）+ ➤ 发送；⏎ 亮绿 = 发送后附 Return。
 - 文本超 3 行（StaticLayout 自动回绕）点按自动切**全屏多行编辑**（⏎/⇲ 回看/🎤/➤）；长按文本框直接进语音；语音文本永远插入光标位置。
+- 连接失败/发送失败等关键错误用 Snackbar（连接失败带「重试」），一般提示用 Toast。
 
 ## 5. 语音输入（概要，详见 details）
 
@@ -67,7 +71,16 @@ core 只做「纯映射与编码」，全部 JVM 单测（109）；app 负责系
 ## 6. 多语言与外观（T62）
 
 - 语言：默认跟随系统（内置 zh/en，其余回退 en）；手动指定 API 33+ 走系统 `LocaleManager`（与「系统设置→应用语言」互通），低版本 `AppLocale` + `attachBaseContext` 覆盖 + 签名重建。
-- 深色：默认跟随系统；手动值全版本由应用按 uiMode 资源限定符覆盖（`values` 浅色 / `values-night` 深色，主题 DeviceDefault 继承厂商配色）；页面颜色经 `UiTheme` 读主题属性；视频/相机上的**内容层**（工具栏/语音覆盖层/更新胶囊/QR 提示/倒计时）恒定白字+半透明黑衬底。
+- 深色：默认跟随系统；手动值全版本由应用经 **`AppCompatDelegate.setDefaultNightMode`**（App 级
+  唯一真源，冷启动在 `ClientApp.onCreate` 预设、`AppLocale.setNight` 切档时同步）交
+  `values` 浅色 / `values-night` 深色资源限定符解析，主题 **Material 3 DayNight** 继承动态取色
+  与厂商配色。T69 修正：基类改 AppCompatActivity 后不能再在 `attachBaseContext` 手动覆盖 uiMode——
+  AppCompatDelegate 对未设置 delegate 夜模式的 App 按 UNSPECIFIED→FOLLOW_SYSTEM 语义从
+  application 级配置重算夜间位，手动覆盖会被改写为浅色（模拟器四象限实测暴露）。
+  页面颜色经 `UiTheme` 读 M3 语义色（primary/onPrimary/surface/error 等，禁止硬编码色值）；
+  视频/相机上的**内容层**（工具栏/语音覆盖层/更新胶囊/QR 提示/倒计时）恒定白字+半透明黑衬底。
+- 设置页为 Material 3 分组卡片布局（语音模式/输入行为/外观），单选行/下拉/开关均为 Material
+  组件，**全部选项即改即生效**（无「保存」按钮，对齐 iOS）；「测试语音识别」为 tonal 次按钮。
 - core 结构化错误（`MacConnectException`/`CloseReason`/`TranscribeException` 带码）→ app `ErrorTexts` 本地化映射。
 
 ## 7. 辅助链路
@@ -79,6 +92,7 @@ core 只做「纯映射与编码」，全部 JVM 单测（109）；app 负责系
 
 ## 8. 测试
 
-- `gradle :core:test`：协议/加密/消息/鼠标映射/手势/语音/语言全部 JVM 单测（109），含与 Swift 端互操作向量。
+- `gradle :core:test`：协议/加密/消息/鼠标映射/手势/语音/语言全部 JVM 单测（111），含与 Swift 端互操作向量。
 - `:app:assembleDebug` 编译接线验证。
-- 行为验证：API 29 模拟器矩阵（中/英 × 亮/暗）、小米真机专项（见 details §9 人工验证清单）、e2e（mock Agent 真实连接）。
+- 行为验证：API 29 模拟器矩阵（中/英 × 亮/暗）、小米真机专项（见 details §9 人工验证清单）、e2e（mock Agent 真实连接）；
+  UI 规范项（T66 起）：连接页左滑删除/撤销 Snackbar、设置页即时生效、工具栏 48dp 触控、亮暗 × 中英回归。

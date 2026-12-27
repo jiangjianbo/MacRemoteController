@@ -12,7 +12,7 @@
 |---|---|---|---|
 | Mac 端（Agent，服务端） | Swift 5.6 / SwiftPM，只用系统框架 | `mac/MacScreen/` | [system/subsystems/mac-agent](system/subsystems/mac-agent/overview.md) |
 | Android 端（手机客户端） | Kotlin：`:core` 纯 JVM + `:app` Android | `android/MacScreenClient/` | [system/subsystems/android-client](system/subsystems/android-client/overview.md) |
-| iOS 端（手机客户端） | Swift/SwiftUI：`CoreLogic` 纯 Swift + app（部署目标 iOS 13.0） | `ios/` | [system/subsystems/ios-client](system/subsystems/ios-client/overview.md) |
+| iOS 端（手机客户端） | Swift/SwiftUI：`CoreLogic` 纯 Swift + app（部署目标 iOS 16.0） | `ios/` | [system/subsystems/ios-client](system/subsystems/ios-client/overview.md) |
 
 三端没有共享代码；跨端的共同事实只有一份权威定义——**通信协议**，由系统级文档定义、三端各自实现，并用互操作单测向量与端到端测试对齐。
 

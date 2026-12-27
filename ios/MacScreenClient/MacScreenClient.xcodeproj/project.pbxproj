@@ -30,6 +30,7 @@
 		AA0000000000000000000025 /* HelloCipher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000025; };
 		AA0000000000000000000020 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000020; };
 		AA0000000000000000000021 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000021 /* Localizable.strings */; };
+		AA0000000000000000000026 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000026 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -55,6 +56,7 @@
 		AB0000000000000000000025 /* HelloCipher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../CoreLogic/Sources/CoreLogic/HelloCipher.swift"; sourceTree = "<group>"; };
 		AB0000000000000000000019 /* VoiceCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../CoreLogic/Sources/CoreLogic/VoiceCodec.swift"; sourceTree = "<group>"; };
 		AB0000000000000000000020 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		AB0000000000000000000026 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AB0000000000000000000022 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		AB0000000000000000000023 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		AB0000000000000000000030 /* MacScreenClient.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "MacScreenClient.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -99,6 +101,7 @@
 				AB0000000000000000000013 /* SettingsView.swift */,
 				AB0000000000000000000020 /* LaunchScreen.storyboard */,
 				AB0000000000000000000021 /* Localizable.strings */,
+				AB0000000000000000000026 /* Assets.xcassets */,
 			);
 			path = MacScreenClient;
 			sourceTree = "<group>";
@@ -193,6 +196,7 @@
 			files = (
 				AA0000000000000000000020 /* LaunchScreen.storyboard in Resources */,
 				AA0000000000000000000021 /* Localizable.strings in Resources */,
+				AA0000000000000000000026 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -293,7 +297,9 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MacScreenClient/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -315,7 +321,9 @@
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = MacScreenClient/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 13.0;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

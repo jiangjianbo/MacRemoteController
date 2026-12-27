@@ -46,6 +46,7 @@
 | 二维码生成 | CoreImage `CIQRCodeGenerator` | 不适用（手机负责扫） |
 | 扫码 | 不适用 | CameraX + ML Kit Barcode（平台标准） |
 | 语音识别 | 不适用 | 本地：SpeechRecognizer；云端：可配置 REST(OpenAI 兼容) |
+| 界面组件 | 不适用 | Material Components M3（androidx.appcompat + com.google.android.material：MaterialToolbar/RecyclerView/Snackbar/BottomSheet/MaterialSwitch/ExposedDropdownMenu，触控目标 ≥48dp） |
 | 开机自启 | launchd LaunchAgents plist | 不适用 |
 | 持久化 | UserDefaults | SharedPreferences |
 
@@ -148,5 +149,6 @@ cd mac/MacScreen && swift test
 1. 所有任务先在 `task.md` 中登记；开始做时标记进行中，完成后打 `[x]`，并且已完成任务要移动到 `task-history.md`中。
 2. 每完成一个任务，向 `操作日志.md` **尾部追加**一条记录（日期时间、任务名、改动摘要、测试命令与结果）。
 3. 遇到无法快速解决的 bug：分解细化（缩小复现→隔离组件→用 Mock 验证→再合并），并在日志中记录根因。
-4. 不得引入第三方 Swift 依赖；Android 仅允许平台标准库与 §2 表中列出的库。
+4. 不得引入第三方 Swift 依赖；Android 仅允许平台标准库、§2 表中列出的库，
+   以及 androidx.appcompat + com.google.android.material（Material 3 界面组件，T66 经用户批准）。
 5. 提交信息/日志使用中文。

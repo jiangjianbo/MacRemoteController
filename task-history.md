@@ -85,3 +85,29 @@
       判定结束，避开 MiBrain 5 秒硬限；接入投屏页 🎤 与设置页测试按钮（仅
       ActivityVoiceRecognizer 路径，服务式/云端/本地大模型仍点按结束）；
       versionCode 16（1.13-t61），dist APK+sidecar 已同步。
+- [x] T62 多语言补全 + 跟随系统亮暗/主题 + 手动切换语言（提交见当日日志）：
+      界面默认跟随系统语言与深色模式；设置页新增「语言与外观」区段——语言下拉
+      （跟随系统/简体中文/English）与深色模式下拉（跟随系统/浅色/深色）。实现分层：
+      语言 API 33+ 走系统 LocaleManager.setApplicationLocales（系统持久化+自动重建+
+      与系统设置互通，manifest localeConfig 声明 zh-CN/en），API 26~32 存 SharedPreferences
+      并在 BaseActivity.attachBaseContext 用 createConfigurationContext 覆盖 locale，
+      栈内未重建页面按 AppLocale.signature 变化在 onResume 自动 recreate；深色模式
+      API 31+ 走 UiModeManager.setApplicationNightMode，更低版本同样经 attachBaseContext
+      覆盖 uiMode。主题改 android:Theme.DeviceDefault.NoActionBar（框架自带 DayNight
+      变体随 uiMode 切换、继承厂商主题/动态取色），页面级颜色（输入条/状态行/多行
+      编辑页/设置页/主界面）全部经 UiTheme 读主题属性（textPrimary/textSecondary/
+      colorBackground/colorPrimary），浮在视频/相机上的内容层（浮动工具栏/语音覆盖层/
+      更新胶囊/QR 提示/倒计时卡片）保持白字+半透明黑衬底恒定。语音识别语言跟随界面
+      语言：SpeechRecognitionConfig.forMode 增 uiLocale/unifyChineseToZhCn，BUILTIN 用
+      SpeechLanguage.tagFor（小米中文统一 zh-CN）、云端 SpeechLanguage.iso、本地大模型
+      prompt 本地化。core 结构化错误供本地化：MacConnectException(ConnectError)/
+      CloseReason(PEER_CLOSED/READ_ERROR/PROCESS_ERROR)/TranscribeException(Code)，
+      app 层 ErrorTexts 映射 R.string（33 个新 key，values/values-zh 一一对应），
+      NsdDiscovery 错误改 ErrorKind 枚举上移文案。修复：语言/深色下拉原「吞首个回调」
+      防御在 AOSP 上会吞掉用户第一次真实选择（setSelection(…,false) 不补发回调），
+      改为基准位比较（position==lastPos 才忽略）。验证：:core:test 109 通过、
+      Swift 141 / iOS 37 通过、API 29 模拟器矩阵——中文浅色/深色主界面、中文深色
+      设置页（语言与外观区段）、应用内切 English 页面重建为英文（prefs 路径）、
+      系统切 zh-CN 应用跟随、手动 Dark 在系统浅色下独立生效（含投屏页）、英文浅色
+      投屏页真实连接 mock Agent（视频帧+浮动工具栏白字恒定+输入条随深色）；
+      versionCode 17（1.14-t62），dist APK+sidecar 已同步。

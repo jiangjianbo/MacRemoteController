@@ -14,7 +14,7 @@ import android.speech.RecognizerIntent
  * 结果经 [pending]（进程内静态、仅主线程访问）回传给发起方，回传后立即 finish，
  * 用户视觉上只是引擎自己的识别弹窗盖在原页面上。
  */
-class SpeechActivityProxy : Activity() {
+class SpeechActivityProxy : BaseActivity() {
 
     /** 本实例发起的会话（onCreate 时从 pending 认领） */
     private var mine: Session? = null

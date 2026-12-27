@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.13-t61"   // T61 界面式识别说话倒计时引导（数到 0 就停，避开引擎 5 秒硬限）；设置→应用 可核对
+        versionCode = 17
+        versionName = "1.14-t62"   // T62 多语言补全 + 跟随系统亮暗/主题 + 设置页手动切换语言；设置→应用 可核对
     }
 
     compileOptions {

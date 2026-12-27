@@ -54,7 +54,8 @@ class CloudTranscriber(private val config: CloudTranscriberConfig, private val h
         val result = http.post(config.url, headers, contentType, body)
         if (result.statusCode !in 200..299) {
             val detail = result.errorMessage ?: String(result.body, Charsets.UTF_8).take(300)
-            throw TranscribeException("HTTP ${result.statusCode}: $detail")
+            throw TranscribeException(TranscribeException.Code.HTTP_STATUS, "HTTP ${result.statusCode}: $detail",
+                result.statusCode)
         }
         return parseResponse(result.body)
     }
@@ -62,12 +63,13 @@ class CloudTranscriber(private val config: CloudTranscriberConfig, private val h
     /** 解析响应：JSON 取字段或整体当文本。 */
     fun parseResponse(body: ByteArray): String {
         val text = String(body, Charsets.UTF_8).trim()
-        if (text.isEmpty()) throw TranscribeException("空响应")
+        if (text.isEmpty()) throw TranscribeException(TranscribeException.Code.EMPTY_RESPONSE, "空响应")
         return if (text.startsWith("{")) {
             val obj = JSONObject(text)
             val field = config.responseField
             if (field != null) {
-                if (!obj.has(field)) throw TranscribeException("响应缺少字段 $field")
+                if (!obj.has(field)) throw TranscribeException(TranscribeException.Code.MISSING_FIELD,
+                    "响应缺少字段 $field", field)
                 obj.getString(field)
             } else {
                 text
@@ -103,4 +105,18 @@ class CloudTranscriber(private val config: CloudTranscriberConfig, private val h
     }
 }
 
-class TranscribeException(message: String) : Exception(message)
+/**
+ * 转写失败。[code] 与 [args] 供 UI 本地化（T62），message 为中文日志文案：
+ * - [Code.HTTP_STATUS]：args[0] = HTTP 状态码（message 已含响应细节，UI 可原样展示）；
+ * - [Code.EMPTY_RESPONSE] / [Code.NO_MODEL]：无参数；
+ * - [Code.MISSING_FIELD]：args[0] = 缺失的响应字段名；
+ * - [Code.SERVICE_ERROR]：args[0] = 服务返回的错误信息；
+ * - [Code.BAD_RESPONSE]：args[0] = 缺失的结构（如 choices[0].message），即响应不是 OpenAI 兼容格式。
+ */
+class TranscribeException(
+    val code: Code,
+    message: String,
+    vararg val args: Any,
+) : Exception(message) {
+    enum class Code { HTTP_STATUS, EMPTY_RESPONSE, MISSING_FIELD, SERVICE_ERROR, NO_MODEL, BAD_RESPONSE }
+}

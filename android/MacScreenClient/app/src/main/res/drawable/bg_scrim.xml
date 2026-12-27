@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 半透明黑衬底：QR 扫码提示文字浮在相机预览上，亮色画面下白字需衬底才可读（内容层恒黑，与主题无关） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+       android:shape="rectangle">
+    <solid android:color="#B3000000" />
+    <corners android:radius="8dp" />
+</shape>

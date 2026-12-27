@@ -13,7 +13,7 @@ data class LocalLlmTranscriberConfig(
     val baseUrl: String,
     /** 模型名；空 = 启动时经 /v1/models 探测取首个（单模型本地服务常见形态）。 */
     val model: String = "",
-    /** 转写指令（随音频发给模型）。 */
+    /** 转写指令（随音频发给模型）。默认值为中文日志/单测用；App 侧按界面语言传入本地化文案（T62）。 */
     val prompt: String = "请把这段语音原样转写成文字，只输出转写文本，不要解释、不要标点修饰。",
 )
 
@@ -31,13 +31,14 @@ class LocalLlmTranscriber(
     fun transcribe(wavBytes: ByteArray): String {
         val model = config.model.ifBlank {
             listModels(http, config.baseUrl).firstOrNull()
-                ?: throw TranscribeException("服务未提供可用模型（/v1/models 为空）")
+                ?: throw TranscribeException(TranscribeException.Code.NO_MODEL, "服务未提供可用模型（/v1/models 为空）")
         }
         val result = http.post(chatUrl(config.baseUrl), emptyMap(), "application/json",
             buildChatRequest(wavBytes, model))
         if (result.statusCode !in 200..299) {
             val detail = result.errorMessage ?: String(result.body, Charsets.UTF_8).take(300)
-            throw TranscribeException("HTTP ${result.statusCode}: $detail")
+            throw TranscribeException(TranscribeException.Code.HTTP_STATUS, "HTTP ${result.statusCode}: $detail",
+                result.statusCode)
         }
         return parseChatResponse(result.body)
     }
@@ -62,14 +63,19 @@ class LocalLlmTranscriber(
     /** 解析 chat/completions 响应：choices[0].message.content（字符串或文本段数组）。 */
     fun parseChatResponse(body: ByteArray): String {
         val text = String(body, Charsets.UTF_8).trim()
-        if (text.isEmpty()) throw TranscribeException("空响应")
+        if (text.isEmpty()) throw TranscribeException(TranscribeException.Code.EMPTY_RESPONSE, "空响应")
         val obj = JSONObject(text)
         val err = obj.optJSONObject("error")
-        if (err != null) throw TranscribeException("服务报错：${err.optString("message", text.take(200))}")
+        if (err != null) {
+            val detail = err.optString("message", text.take(200))
+            throw TranscribeException(TranscribeException.Code.SERVICE_ERROR, "服务报错：$detail", detail)
+        }
         val choices = obj.optJSONArray("choices")
-            ?: throw TranscribeException("响应缺少 choices（非 OpenAI 兼容格式）")
+            ?: throw TranscribeException(TranscribeException.Code.BAD_RESPONSE,
+                "响应缺少 choices（非 OpenAI 兼容格式）", "choices")
         val message = choices.optJSONObject(0)?.optJSONObject("message")
-            ?: throw TranscribeException("响应缺少 choices[0].message")
+            ?: throw TranscribeException(TranscribeException.Code.BAD_RESPONSE,
+                "响应缺少 choices[0].message", "choices[0].message")
         val content = message.opt("content") ?: return ""
         if (content is String) return content.trim()
         if (content is JSONArray) {
@@ -102,7 +108,8 @@ class LocalLlmTranscriber(
             val result = http.get(modelsUrl(baseUrl), emptyMap())
             if (result.statusCode !in 200..299) {
                 val detail = result.errorMessage ?: String(result.body, Charsets.UTF_8).take(200)
-                throw TranscribeException("HTTP ${result.statusCode}: $detail")
+                throw TranscribeException(TranscribeException.Code.HTTP_STATUS, "HTTP ${result.statusCode}: $detail",
+                    result.statusCode)
             }
             return parseModelsResponse(result.body)
         }
@@ -110,11 +117,12 @@ class LocalLlmTranscriber(
         /** 解析 /v1/models 响应：{"data":[{"id":...}]}，也兼容裸数组 [...]。 */
         fun parseModelsResponse(body: ByteArray): List<String> {
             val text = String(body, Charsets.UTF_8).trim()
-            if (text.isEmpty()) throw TranscribeException("空响应")
+            if (text.isEmpty()) throw TranscribeException(TranscribeException.Code.EMPTY_RESPONSE, "空响应")
             val arr = when {
                 text.startsWith("[") -> JSONArray(text)
                 else -> JSONObject(text).optJSONArray("data")
-                    ?: throw TranscribeException("响应缺少 data（非 OpenAI 兼容 /v1/models 格式）")
+                    ?: throw TranscribeException(TranscribeException.Code.BAD_RESPONSE,
+                        "响应缺少 data（非 OpenAI 兼容 /v1/models 格式）", "data")
             }
             val models = mutableListOf<String>()
             for (i in 0 until arr.length()) {

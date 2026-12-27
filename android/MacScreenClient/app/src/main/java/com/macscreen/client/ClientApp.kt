@@ -176,12 +176,13 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("debugLogUpload", true)
         set(v) { prefs.edit().putBoolean("debugLogUpload", v).apply() }
 
-    fun cloudTranscriberConfig(): CloudTranscriberConfig = CloudTranscriberConfig(
+    /** 云端转写配置（T62：识别语言跟随当前界面语言，由调用方传入）。 */
+    fun cloudTranscriberConfig(language: String): CloudTranscriberConfig = CloudTranscriberConfig(
         url = cloudUrl,
         apiKey = cloudApiKey,
         model = cloudModel,
         style = cloudStyle,
-        language = "zh",
+        language = language,
         responseField = if (cloudStyle == "raw") "text" else "text",
     )
 }

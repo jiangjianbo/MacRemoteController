@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T62：API 33+ 系统级「应用语言」列表（设置里可直接选），
+     与应用内「语言与外观」下拉共用同一套语言清单（core AppLanguage.SUPPORTED）。 -->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="zh-CN" />
+    <locale android:name="en" />
+</locale-config>

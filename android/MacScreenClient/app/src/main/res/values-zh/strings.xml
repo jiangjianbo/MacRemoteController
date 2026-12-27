@@ -179,4 +179,58 @@
     <string name="update_download_failed_fmt">下载失败：%1$s</string>
     <string name="storage_permission_needed">需要存储权限才能保存到下载目录（Android 9 及以下）</string>
     <string name="install_unknown_denied">请允许本应用「安装未知应用」，返回后自动继续安装</string>
+
+    <!-- T62 多语言与外观：语言/深色模式手动切换（设置页「语言与外观」区段） -->
+    <string name="appearance_section">— 语言与外观 —</string>
+    <string name="language_label">语言</string>
+    <string name="night_label">深色模式</string>
+    <string name="follow_system">跟随系统</string>
+    <!-- 语言名固定用各自语言原文展示，不做翻译 -->
+    <string name="lang_zh_cn">简体中文</string>
+    <string name="lang_en">English</string>
+    <string name="night_light">浅色</string>
+    <string name="night_dark">深色</string>
+    <string name="voice_lang_note">语音识别语言跟随界面语言</string>
+
+    <!-- T62 本地语音适配器显示名（core 的 label() 仅用于日志；UI 展示走这里） -->
+    <string name="adapter_xiaomi">小米专用</string>
+    <string name="adapter_generic">标准通用</string>
+
+    <!-- T62 连接失败结构化错误码 → 本地化文案（core 异常只带码与参数，不依赖 Android 资源） -->
+    <string name="connect_err_already_connected">已连接——请先断开当前会话</string>
+    <string name="connect_err_pair_key_invalid">配对密钥无效——请重新扫码 Mac 上的二维码</string>
+    <string name="connect_err_ack_decrypt">握手解密失败——配对密钥与 Mac 端不一致，请重新扫码</string>
+    <string name="connect_err_auth_rejected">鉴权失败——令牌不匹配，请重新扫码配对</string>
+    <string name="connect_err_handshake_timeout">握手超时——请检查地址端口是否正确、Mac 端 Agent 是否在运行</string>
+    <string name="connect_err_not_connected">尚未连接</string>
+
+    <!-- T62 连接断开原因（core CloseReason）→ 本地化文案 -->
+    <string name="close_peer_closed">Mac 端或网络中断开</string>
+    <string name="close_read_error">网络读取错误</string>
+    <string name="close_process_error_fmt">协议处理异常：%1$s</string>
+    <string name="close_unknown">连接已断开</string>
+
+    <!-- T62 Mac 端 error 事件码 → 本地化文案（未知码回退展示 Mac 原始 message） -->
+    <string name="mac_err_auth">鉴权被拒——令牌不匹配，请重新扫码配对</string>
+    <string name="mac_err_forbidden">被 Mac 端拒绝（当前网络或设备不被允许）</string>
+    <string name="mac_err_bad_request">请求格式错误</string>
+    <string name="mac_err_unsupported_op">Mac 端不支持该操作（版本过旧？）</string>
+    <string name="mac_err_inject_failed">Mac 端注入失败——请检查 Mac 上 Agent 的辅助功能权限</string>
+    <string name="mac_err_bad_key">无效的按键或命令参数</string>
+    <string name="mac_err_window_not_found">目标窗口已不存在</string>
+    <string name="mac_err_log_upload_disabled">Mac 端未开启日志上报</string>
+
+    <!-- T62 转写失败结构化错误码 → 本地化文案（HTTP 状态原样展示，语言无关） -->
+    <string name="transcribe_empty_response">转写服务返回空响应</string>
+    <string name="transcribe_missing_field_fmt">响应缺少字段 %1$s</string>
+    <string name="transcribe_service_error_fmt">服务报错：%1$s</string>
+    <string name="transcribe_no_model">服务未提供可用模型（/v1/models 为空）</string>
+    <string name="transcribe_bad_response_fmt">响应格式不符合 OpenAI 兼容规范（缺少 %1$s）</string>
+
+    <!-- T62 本地大模型转写指令按界面语言传入 -->
+    <string name="llm_prompt">请把这段语音原样转写成文字，只输出转写文本，不要解释、不要标点修饰。</string>
+
+    <!-- T62 局域网发现错误结构化（NsdDiscovery 只上报种类+错误码，文案本地化） -->
+    <string name="nsd_start_failed_fmt">发现启动失败 (err=%1$d)</string>
+    <string name="nsd_resolve_failed_fmt">解析失败：%1$s</string>
 </resources>

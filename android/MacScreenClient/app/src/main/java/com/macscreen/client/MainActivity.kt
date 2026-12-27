@@ -19,7 +19,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 /** 连接主界面：自动发现 / 扫码配对 / 手动输入。 */
-class MainActivity : Activity() {
+class MainActivity : BaseActivity() {
 
     private lateinit var app: ClientApp
     private lateinit var discovery: NsdDiscovery
@@ -56,7 +56,7 @@ class MainActivity : Activity() {
             TextView(this).apply {
                 this.text = text
                 textSize = size
-                setTextColor(0xFF111111.toInt())
+                setTextColor(UiTheme.text(this@MainActivity))
                 if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
             }
 
@@ -142,7 +142,7 @@ class MainActivity : Activity() {
             macsContainer.addView(TextView(this).apply {
                 text = getString(R.string.my_macs_empty)
                 textSize = 12f
-                setTextColor(0xFF888888.toInt())
+                setTextColor(UiTheme.textSecondary(this@MainActivity))
                 setPadding(0, dp(4), 0, dp(4))
             })
             return
@@ -221,8 +221,11 @@ class MainActivity : Activity() {
             override fun onLost(name: String) {
                 foundItems.removeAll { it.name == name }
             }
-            override fun onError(message: String) {
-                statusText.text = message
+            override fun onError(kind: NsdDiscovery.ErrorKind, errorCode: Int, detail: String?) {
+                statusText.text = when (kind) {
+                    NsdDiscovery.ErrorKind.START_FAILED -> getString(R.string.nsd_start_failed_fmt, errorCode)
+                    NsdDiscovery.ErrorKind.RESOLVE_FAILED -> getString(R.string.nsd_resolve_failed_fmt, detail ?: "")
+                }
             }
         })
     }

@@ -1,13 +1,14 @@
 package com.macscreen.client
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -25,11 +26,13 @@ import com.macscreen.core.voice.CloudTranscriber
 import com.macscreen.core.voice.CloudTranscriberConfig
 import com.macscreen.core.voice.LocalLlmTranscriber
 import com.macscreen.core.voice.LocalLlmTranscriberConfig
+import com.macscreen.core.voice.SpeechLanguage
+import com.macscreen.core.voice.VoiceAdapterKind
 import com.macscreen.core.voice.VoiceMode
 import com.macscreen.core.voice.WavEncoder
 
-/** 设置页：语音模式（内置语音识别/本地识别模型/云端转写）、引擎与本地模型选择、云端 API 配置、自动发送等。 */
-class SettingsActivity : Activity() {
+/** 设置页：语音模式（内置语音识别/本地识别模型/云端转写）、引擎与本地模型选择、云端 API 配置、自动发送、语言与外观等。 */
+class SettingsActivity : BaseActivity() {
 
     private lateinit var app: ClientApp
     private lateinit var engineGroup: RadioGroup
@@ -91,7 +94,7 @@ class SettingsActivity : Activity() {
         TextView(this).apply {
             this.text = text
             textSize = size
-            setTextColor(0xFF111111.toInt())
+            setTextColor(UiTheme.text(this@SettingsActivity))
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
 
@@ -143,7 +146,7 @@ class SettingsActivity : Activity() {
         if (engines.size > 1) {
             builtinForm = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             builtinForm!!.addView(label(getString(R.string.engine_spinner_label))
-                .apply { textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(dp(24), dp(2), 0, dp(2)) })
+                .apply { textSize = 12f; setTextColor(UiTheme.textSecondary(this@SettingsActivity)); setPadding(dp(24), dp(2), 0, dp(2)) })
             engineSpinner = Spinner(this).apply {
                 adapter = ArrayAdapter(this@SettingsActivity,
                     android.R.layout.simple_spinner_dropdown_item,
@@ -175,7 +178,7 @@ class SettingsActivity : Activity() {
         // 本地识别模型下拉框：枚举本机离线识别模型（API 33+ 支持性查询，异步刷新）
         localModelForm = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         localModelForm.addView(label(getString(R.string.model_spinner_label))
-            .apply { textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(dp(24), dp(2), 0, dp(2)) })
+            .apply { textSize = 12f; setTextColor(UiTheme.textSecondary(this@SettingsActivity)); setPadding(dp(24), dp(2), 0, dp(2)) })
         models = listOf(LocalModel(VoiceModelCatalog.FOLLOW_SYSTEM,
             getString(R.string.model_follow_system), true))
         modelSpinner = Spinner(this).apply {
@@ -193,7 +196,7 @@ class SettingsActivity : Activity() {
             setMargins(dp(24), 0, dp(24), 0)
         })
         modelHint = label("").apply {
-            textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(dp(24), dp(2), 0, dp(8))
+            textSize = 12f; setTextColor(UiTheme.textSecondary(this@SettingsActivity)); setPadding(dp(24), dp(2), 0, dp(8))
         }
         localModelForm.addView(modelHint)
         refreshModelSpinner()
@@ -247,7 +250,7 @@ class SettingsActivity : Activity() {
         }
         localLlmForm.addView(llmModelSpinner)
         llmHint = label("").apply {
-            textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(0, dp(2), 0, dp(8))
+            textSize = 12f; setTextColor(UiTheme.textSecondary(this@SettingsActivity)); setPadding(0, dp(2), 0, dp(8))
         }
         localLlmForm.addView(llmHint)
         refreshLlmSpinner()
@@ -263,19 +266,33 @@ class SettingsActivity : Activity() {
         root.addView(debugLogCheck)
 
         // T52：本地适配器按 ROM 画像在启动时选定，展示实际生效的适配器与系统画像
-        root.addView(label(getString(R.string.voice_adapter_fmt,
-            app.voiceAdapterKind.label(), app.romProfile.summary()))
-            .apply { textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(dp(24), dp(2), 0, dp(4)) })
+        // （T62：适配器显示名随界面语言走，core 的 label() 仅用于日志）
+        val adapterName = when (app.voiceAdapterKind) {
+            VoiceAdapterKind.XIAOMI -> getString(R.string.adapter_xiaomi)
+            VoiceAdapterKind.GENERIC -> getString(R.string.adapter_generic)
+        }
+        root.addView(label(getString(R.string.voice_adapter_fmt, adapterName, app.romProfile.summary()))
+            .apply { textSize = 12f; setTextColor(UiTheme.textSecondary(this@SettingsActivity)); setPadding(dp(24), dp(2), 0, dp(4)) })
         // 动态诊断：本机识别服务能力发现（有无服务/默认服务/启用状态），替代静态提示
         val env = VoiceDiagnoser.diagnose(this)
         root.addView(label("${env.summary}\n${env.guidance}")
-            .apply { textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(dp(24), dp(2), 0, dp(8)) })
+            .apply { textSize = 12f; setTextColor(UiTheme.textSecondary(this@SettingsActivity)); setPadding(dp(24), dp(2), 0, dp(8)) })
 
         // T57：语音测试——按表单当前模式/引擎/模型实测一次，结果弹窗展示
         testBtn = Button(this).apply { text = getString(R.string.test_voice) }
         testBtn.setOnClickListener { toggleVoiceTest() }
         root.addView(testBtn, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // T62：语言与外观——界面语言（跟随系统/简体中文/English）与深色模式（跟随系统/浅色/深色）。
+        // 语音识别语言跟随界面语言（见 SpeechLanguage），因此切语言同时切换识别语言。
+        root.addView(label(getString(R.string.appearance_section), 14f).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8))
+        })
+        root.addView(spinnerRow(getString(R.string.language_label), buildLanguageSpinner()))
+        root.addView(label(getString(R.string.voice_lang_note))
+            .apply { textSize = 12f; setTextColor(UiTheme.textSecondary(this@SettingsActivity)); setPadding(dp(24), dp(2), 0, dp(4)) })
+        root.addView(spinnerRow(getString(R.string.night_label), buildNightSpinner()))
 
         val saveBtn = Button(this).apply { text = getString(R.string.btn_save) }
         saveBtn.setOnClickListener { save() }
@@ -295,6 +312,77 @@ class SettingsActivity : Activity() {
             if (cloudRadio.isChecked) android.view.View.VISIBLE else android.view.View.GONE
         localLlmForm.visibility =
             if (localLlmRadio.isChecked) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    // ---- T62 语言与外观 ----
+
+    /** 「标签 + 下拉」一行。 */
+    private fun spinnerRow(labelText: String, spinner: Spinner): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(4), dp(24), dp(4))
+            addView(label(labelText).apply { textSize = 14f },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(spinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(12), 0, 0, 0)
+            })
+        }
+
+    /** 语言下拉：跟随系统 / 简体中文 / English（与 core AppLanguage.SUPPORTED、locales_config 一致）。 */
+    private fun buildLanguageSpinner(): Spinner {
+        val options = AppLocale.languageOptions(this)
+        val tags = options.map { it.first }
+        val spinner = Spinner(this)
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            options.map { it.second })
+        spinner.setSelection(tags.indexOf(AppLocale.currentLanguage(this)).coerceAtLeast(0), false)
+        // 以注册回调时的选中位为基准：个别 ROM 会给 setSelection(…, false) 补发回调，
+        // 但直接吞首个回调会把用户的第一次真实选择一起吞掉——只有位置真正变化才处理
+        var lastPos = spinner.selectedItemPosition
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?,
+                                        position: Int, id: Long) {
+                if (position == lastPos) return
+                lastPos = position
+                val tag = tags.getOrNull(position) ?: return
+                if (tag != AppLocale.currentLanguage(this@SettingsActivity)) {
+                    AppLocale.setLanguage(this@SettingsActivity, tag)
+                    // API 33+ 由系统应用语言并自动重建页面；更低版本这里手动重建
+                    if (Build.VERSION.SDK_INT < 33) recreate()
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        return spinner
+    }
+
+    /** 深色模式下拉：跟随系统 / 浅色 / 深色。 */
+    private fun buildNightSpinner(): Spinner {
+        val options = AppLocale.nightOptions(this)
+        val modes = options.map { it.first }
+        val spinner = Spinner(this)
+        spinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+            options.map { it.second })
+        spinner.setSelection(modes.indexOf(AppLocale.currentNight(this)).coerceAtLeast(0), false)
+        // 同语言下拉：基准位比较，位置变化才处理
+        var lastNightPos = spinner.selectedItemPosition
+        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?,
+                                        position: Int, id: Long) {
+                if (position == lastNightPos) return
+                lastNightPos = position
+                val mode = modes.getOrNull(position) ?: return
+                if (mode != AppLocale.currentNight(this@SettingsActivity)) {
+                    AppLocale.setNight(this@SettingsActivity, mode)
+                    // API 31+ 由系统应用夜间模式并自动重建页面；更低版本这里手动重建
+                    if (Build.VERSION.SDK_INT < 31) recreate()
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        return spinner
     }
 
     /** T59：探测本地大模型服务 /v1/models，刷新模型下拉与提示（后台线程，快速失败）。 */
@@ -319,8 +407,8 @@ class SettingsActivity : Activity() {
                     else getString(R.string.llm_probe_ok_fmt, models.size)
                     AppLog.i("LocalLlm", "探测 $baseUrl：${models.size} 个模型 ${models.take(5)}")
                 }.onFailure { e ->
-                    // 保持已有下拉不动（上次探测结果仍可选）
-                    llmHint.text = getString(R.string.llm_probe_fail_fmt, e.message ?: "-")
+                    // 保持已有下拉不动（上次探测结果仍可选）；文案按结构化错误码本地化
+                    llmHint.text = getString(R.string.llm_probe_fail_fmt, ErrorTexts.transcribe(this@SettingsActivity, e))
                     AppLog.w("LocalLlm", "探测 $baseUrl 失败：${e.message}")
                 }
             }
@@ -436,9 +524,12 @@ class SettingsActivity : Activity() {
     /** 本机识别测试：表单所选模式 + 引擎/模型即时生效（不要求先保存）。 */
     private fun startLocalTest() {
         val mode = currentMode()
+        // T62：识别语言跟随当前界面语言（小米适配器中文变体统一 zh-CN）
         val config = SpeechRecognitionConfig.forMode(mode,
             if (mode == VoiceMode.BUILTIN) selectedEnginePkg else "",
-            if (mode == VoiceMode.LOCAL_MODEL) selectedModelTag else "")
+            if (mode == VoiceMode.LOCAL_MODEL) selectedModelTag else "",
+            uiLocale = AppLocale.effective(this),
+            unifyChineseToZhCn = app.voiceAdapterKind == VoiceAdapterKind.XIAOMI)
         AppLog.i("VoiceTest", "开始测试：mode=${mode.storageValue} " +
             "adapter=${app.voiceAdapterKind.label()} engine=${config.enginePkg.ifBlank { "-" }} " +
             "lang=${config.languageTag.ifBlank { "-" }}")
@@ -479,7 +570,8 @@ class SettingsActivity : Activity() {
             apiKey = keyEdit.text.toString().trim(),
             model = modelEdit.text.toString().trim().ifBlank { "whisper-1" },
             style = if (rawRadio.isChecked) "raw" else "openai",
-            language = "zh",
+            // T62：识别语言跟随当前界面语言
+            language = SpeechLanguage.iso(AppLocale.effective(this)),
             responseField = "text")
         runRecordingTranscribeTest("Cloud") { wav ->
             CloudTranscriber(cfg, HttpPosterImpl()).transcribe(wav)
@@ -493,7 +585,9 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, getString(R.string.llm_probe_empty_url), Toast.LENGTH_SHORT).show()
             return
         }
-        val cfg = LocalLlmTranscriberConfig(baseUrl = baseUrl, model = selectedLlmModel)
+        // T62：转写指令按界面语言传入（中文界面给中文指令、英文界面给英文指令）
+        val cfg = LocalLlmTranscriberConfig(baseUrl = baseUrl, model = selectedLlmModel,
+            prompt = getString(R.string.llm_prompt))
         runRecordingTranscribeTest("LocalLlm") { wav ->
             LocalLlmTranscriber(cfg, HttpPosterImpl()).transcribe(wav)
         }
@@ -549,7 +643,9 @@ class SettingsActivity : Activity() {
             } catch (e: Exception) {
                 AppLog.w(tag, "转写失败：${e.message}")
                 runOnUiThread {
-                    Toast.makeText(this, getString(R.string.cloud_fail_fmt, e.message), Toast.LENGTH_LONG).show()
+                    // T62：按结构化错误码本地化（HTTP 状态等语言无关信息原样保留）
+                    Toast.makeText(this, getString(R.string.cloud_fail_fmt,
+                        ErrorTexts.transcribe(this, e)), Toast.LENGTH_LONG).show()
                     resetTestUi()
                 }
             }

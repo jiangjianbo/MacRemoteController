@@ -149,4 +149,41 @@ class LocalLlmTranscriberTest {
         assertEquals("http://h:1/v1/chat/completions", LocalLlmTranscriber.chatUrl("http://h:1///"))
         assertEquals("http://h:1/v1/models", LocalLlmTranscriber.modelsUrl("http://h:1"))
     }
+
+    /** T62：转写错误带结构化码与参数，手机端据此出本地化提示（message 仅日志用）。 */
+    @Test
+    fun errorsCarryCodesForLocalization() {
+        val transcriber = LocalLlmTranscriber(config(), FakeHttpPoster())
+
+        fun codeOf(block: () -> Unit): Pair<TranscribeException.Code, Any?> {
+            // 首参是 message，lambda 必须具名传入
+            val ex = assertFailsWith<TranscribeException>(block = block)
+            return ex.code to ex.args.firstOrNull()
+        }
+
+        assertEquals(TranscribeException.Code.EMPTY_RESPONSE to null,
+            codeOf { transcriber.parseChatResponse(ByteArray(0)) })
+        assertEquals(TranscribeException.Code.BAD_RESPONSE to "choices",
+            codeOf { transcriber.parseChatResponse("{}".toByteArray()) })
+        assertEquals(TranscribeException.Code.BAD_RESPONSE to "choices[0].message",
+            codeOf { transcriber.parseChatResponse("""{"choices":[]}""".toByteArray()) })
+        assertEquals(TranscribeException.Code.SERVICE_ERROR to "模型未加载",
+            codeOf { transcriber.parseChatResponse("""{"error":{"message":"模型未加载"}}""".toByteArray()) })
+        assertEquals(TranscribeException.Code.BAD_RESPONSE to "data",
+            codeOf { LocalLlmTranscriber.parseModelsResponse("{}".toByteArray()) })
+        assertEquals(TranscribeException.Code.NO_MODEL to null,
+            codeOf { LocalLlmTranscriber(config(model = ""), FakeHttpPoster()).transcribe(ByteArray(4)) })
+        assertEquals(TranscribeException.Code.HTTP_STATUS to 404,
+            codeOf {
+                LocalLlmTranscriber.listModels(
+                    FakeHttpPoster().apply { nextGetResult = HttpPoster.HttpResult(404, ByteArray(0)) },
+                    "http://127.0.0.1:9999")
+            })
+        // 云端转写器：同一异常类型
+        val cloud = CloudTranscriber(
+            CloudTranscriberConfig(url = "http://x", apiKey = "", model = "m"),
+            FakeHttpPoster())
+        assertEquals(TranscribeException.Code.MISSING_FIELD to "text",
+            codeOf { cloud.parseResponse("{}".toByteArray()) })
+    }
 }

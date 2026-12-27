@@ -19,7 +19,7 @@ enum class VoiceAdapterKind {
     /** 其余设备：标准 SpeechRecognizer 路径（跟随系统语言、优先离线、严格诊断门禁）。 */
     GENERIC;
 
-    /** 日志/设置页显示名（core 无 Android 资源依赖，用字面量；UI 侧另配本地化文案）。 */
+    /** 日志用显示名（core 无 Android 资源依赖）；设置页展示走 app 的 strings（adapter_* 文案）。 */
     fun label(): String = when (this) {
         XIAOMI -> "小米专用"
         GENERIC -> "标准通用"

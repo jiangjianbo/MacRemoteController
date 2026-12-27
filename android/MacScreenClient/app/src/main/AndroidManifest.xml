@@ -28,7 +28,8 @@
     <application
         android:name=".ClientApp"
         android:label="LAN-Mac-Controller"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/AppTheme"
+        android:localeConfig="@xml/locales_config"
         android:icon="@android:drawable/ic_menu_compass"
         android:allowBackup="false"
         android:usesCleartextTraffic="true">

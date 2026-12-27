@@ -60,6 +60,37 @@ class SocketTransport : Transport {
     }
 }
 
+/**
+ * 连接/握手失败的错误码（T62）：UI 侧据此本地化提示；异常 message 仍是中文，仅供日志。
+ * 手机端按码映射文案，新增码需同步补 strings。
+ */
+enum class ConnectError {
+    ALREADY_CONNECTED, PAIR_KEY_MISSING, PAIR_KEY_INVALID, ACK_DECRYPT_FAILED,
+    AUTH_REJECTED, HANDSHAKE_TIMEOUT, NOT_CONNECTED,
+}
+
+/**
+ * 连接失败异常：[code] 供 UI 本地化；[remoteCode] 是 Mac 端 error 事件带回的错误码
+ * （如 "auth"），握手被服务端显式拒绝时才有值。
+ */
+class MacConnectException(
+    val code: ConnectError,
+    message: String,
+    val remoteCode: String? = null,
+) : IOException(message)
+
+/** 读线程结束原因（T62 结构化，供 UI 本地化）；[detail] 为技术细节（异常消息等）。 */
+data class CloseReason(val code: String, val detail: String? = null) {
+    companion object {
+        /** 对端关闭 / 本端 close() / 流结束。 */
+        const val PEER_CLOSED = "peer-closed"
+        /** 底层读抛异常。 */
+        const val READ_ERROR = "read-error"
+        /** 帧 / JSON 处理过程抛异常。 */
+        const val PROCESS_ERROR = "process-error"
+    }
+}
+
 /** 连接监听器。 */
 interface MacConnectionListener {
     /** 已鉴权握手完成。 */
@@ -70,8 +101,8 @@ interface MacConnectionListener {
     fun onFrame(jpeg: ByteArray)
     /** 收到其他 JSON 事件。 */
     fun onEvent(response: ServerResponse)
-    /** 连接断开。 */
-    fun onClosed(reason: String?)
+    /** 连接断开；reason 为 null 表示原因未知。 */
+    fun onClosed(reason: CloseReason?)
 }
 
 /**
@@ -89,21 +120,22 @@ class MacConnection(private val transport: Transport) {
     // 发送可能来自多个线程（握手线程、App 的发送线程池），加锁保证整帧原子写出
     private val writeLock = Object()
 
-    /** 阻塞连接并完成 hello 鉴权。失败抛 IOException/SecurityException。 */
+    /** 阻塞连接并完成 hello 鉴权。失败抛 [MacConnectException]（见 [ConnectError]）。 */
     fun connect(host: String, port: Int, token: String, deviceName: String,
                 listener: MacConnectionListener, timeoutMs: Int = 5000,
                 deviceId: String? = null, deviceToken: String? = null,
                 model: String? = null, osVersion: String? = null,
                 pairKey: String? = null): ServerResponse.HelloAck {
         synchronized(lock) {
-            if (connected) throw IllegalStateException("已连接")
+            if (connected) throw MacConnectException(ConnectError.ALREADY_CONNECTED, "已连接")
             val inner = Requests.hello(token = token, deviceName = deviceName,
                                        deviceId = deviceId, deviceToken = deviceToken,
                                        model = model, osVersion = osVersion)
             // T44：hello 一律加密信封（无 pairKey 直接失败——密钥只能来自扫码配对）
-            val pk = pairKey ?: throw SecurityException("缺少配对密钥，请扫码配对")
+            val pk = pairKey
+                ?: throw MacConnectException(ConnectError.PAIR_KEY_MISSING, "缺少配对密钥，请扫码配对")
             val envelope = HelloCipher.seal(JSONObject(String(inner)), pk)
-                ?: throw SecurityException("配对密钥无效（应为 64 位 hex），请重新扫码")
+                ?: throw MacConnectException(ConnectError.PAIR_KEY_INVALID, "配对密钥无效（应为 64 位 hex），请重新扫码")
             transport.open(host, port, timeoutMs)
             transport.write(ProtocolFrame.json(envelope.toString().toByteArray()).encoded())
 
@@ -121,17 +153,20 @@ class MacConnection(private val transport: Transport) {
                             val payload: ByteArray =
                                 if (HelloCipher.isEnvelope(raw)) {
                                     HelloCipher.open(raw, pk)?.toString()?.toByteArray()
-                                        ?: throw SecurityException("hello-ack 解密失败，配对密钥可能已轮换，请重新扫码")
+                                        ?: throw MacConnectException(ConnectError.ACK_DECRYPT_FAILED,
+                                            "hello-ack 解密失败，配对密钥可能已轮换，请重新扫码")
                                 } else {
                                     frame.payload
                                 }
                             when (val resp = ServerResponse.parse(payload)) {
                             is ServerResponse.HelloAck -> {
-                                if (resp.ok) ack = resp else throw SecurityException("鉴权失败：服务器拒绝 hello")
+                                if (resp.ok) ack = resp
+                                else throw MacConnectException(ConnectError.AUTH_REJECTED, "鉴权失败：服务器拒绝 hello")
                             }
                             is ServerResponse.Error -> {
                                 transport.close()
-                                throw SecurityException("鉴权失败：${resp.code} ${resp.message}")
+                                throw MacConnectException(ConnectError.AUTH_REJECTED,
+                                    "鉴权失败：${resp.code} ${resp.message}", remoteCode = resp.code)
                             }
                             else -> { /* 握手期间的其他事件，握手完成后交给回调 */ }
                             }
@@ -144,7 +179,7 @@ class MacConnection(private val transport: Transport) {
             }
             val helloAck = ack ?: run {
                 transport.close()
-                throw IOException("握手超时")
+                throw MacConnectException(ConnectError.HANDSHAKE_TIMEOUT, "握手超时")
             }
             connected = true
             startReader(listener)
@@ -165,7 +200,7 @@ class MacConnection(private val transport: Transport) {
     private fun startReader(listener: MacConnectionListener) {
         reader = Thread {
             val buf = ByteArray(32 * 1024)
-            var closeReason = "连接关闭"
+            var closeReason = CloseReason(CloseReason.PEER_CLOSED)
             while (connected) {
                 val n = try {
                     transport.read(buf, 0, buf.size, 15000)
@@ -173,7 +208,7 @@ class MacConnection(private val transport: Transport) {
                     null
                 }
                 if (n == null) {
-                    closeReason = "读异常"
+                    closeReason = CloseReason(CloseReason.READ_ERROR)
                     break
                 }
                 if (n < 0) break
@@ -193,7 +228,7 @@ class MacConnection(private val transport: Transport) {
                         }
                     }
                 } catch (t: Throwable) {
-                    closeReason = "处理数据出错：${t.message}"
+                    closeReason = CloseReason(CloseReason.PROCESS_ERROR, t.message)
                     break
                 }
             }
@@ -207,7 +242,7 @@ class MacConnection(private val transport: Transport) {
 
     /** 发送 JSON 请求（线程安全：加锁保证整帧不被并发写交错）。 */
     fun send(requestBytes: ByteArray) {
-        if (!connected) throw IOException("未连接")
+        if (!connected) throw MacConnectException(ConnectError.NOT_CONNECTED, "未连接")
         val frame = ProtocolFrame.json(requestBytes).encoded()
         synchronized(writeLock) { transport.write(frame) }
     }

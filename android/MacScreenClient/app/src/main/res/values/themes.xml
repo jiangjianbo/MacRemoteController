@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T62：DeviceDefault 系主题——配色继承系统/厂商主题（HyperOS 等换主题即跟随），
+     API 29+ 框架自带 DayNight 亮暗变体，随系统/应用深色模式自动切换；
+     页面内所有颜色经 UiTheme 读主题属性（textColorPrimary 等），不再硬编码。 -->
+<resources>
+    <style name="AppTheme" parent="android:Theme.DeviceDefault.NoActionBar" />
+</resources>

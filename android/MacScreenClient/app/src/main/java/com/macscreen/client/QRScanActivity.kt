@@ -34,9 +34,9 @@ import java.util.concurrent.Executors
 /**
  * 扫码配对：CameraX 预览 + ML Kit 条码识别。
  * 识别到 macscreen:// 协议二维码后 setResult("content") 并结束。
- * 继承 android.app.Activity，手动桥接 androidx Lifecycle 供 CameraX 绑定。
+ * 继承 BaseActivity（语言/深色跟随），手动桥接 androidx Lifecycle 供 CameraX 绑定。
  */
-class QRScanActivity : Activity(), LifecycleOwner {
+class QRScanActivity : BaseActivity(), LifecycleOwner {
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val executor = Executors.newSingleThreadExecutor()
@@ -82,8 +82,11 @@ class QRScanActivity : Activity(), LifecycleOwner {
         val previewView = PreviewView(this)
         val hint = TextView(this).apply {
             text = getString(R.string.qr_hint)
+            // 相机预览上的内容层：白字 + 半透明黑衬底（T62：亮色画面下裸白字不可读），不随主题变色
             setTextColor(-1)
             textSize = 16f
+            setBackgroundResource(R.drawable.bg_scrim)
+            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
         }
         val frame = FrameLayout(this)
         frame.addView(previewView, FrameLayout.LayoutParams(

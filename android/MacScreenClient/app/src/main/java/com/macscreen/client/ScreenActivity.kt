@@ -26,6 +26,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.macscreen.core.CloseReason
 import com.macscreen.core.GestureClassifier
 import com.macscreen.core.MacConnection
 import com.macscreen.core.MacConnectionListener
@@ -39,6 +40,7 @@ import com.macscreen.core.TwoFingerTracker
 import com.macscreen.core.voice.CloudTranscriber
 import com.macscreen.core.voice.LocalLlmTranscriber
 import com.macscreen.core.voice.LocalLlmTranscriberConfig
+import com.macscreen.core.voice.SpeechLanguage
 import com.macscreen.core.voice.VoiceAdapterKind
 import com.macscreen.core.voice.VoiceMode
 import com.macscreen.core.voice.VoiceRecognizer
@@ -49,8 +51,10 @@ import com.macscreen.core.voice.WavEncoder
  * 布局（查看模式）：画面（底部透明浮动工具栏：回车开关/多行/语音/窗口/横竖屏/断开 + 动态还原）
  * + 底部单行输入区（>3 行自动转多行模式；长按进语音）。
  * 多行模式：全屏编辑框 + 顶部工具栏（回车开关/返回查看/语音/发送[高亮]）；语音永远插入光标处。
+ * 页面级颜色（输入条/状态行/多行编辑页）取主题属性，随系统亮暗与厂商主题（T62）；
+ * 浮在视频画面上的内容层（浮动工具栏/语音覆盖层/更新胶囊）保持白字+半透明黑衬底不变。
  */
-class ScreenActivity : Activity() {
+class ScreenActivity : BaseActivity() {
 
     private lateinit var app: ClientApp
     private lateinit var videoView: VideoView
@@ -280,18 +284,18 @@ class ScreenActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // 底部单行输入区：输入框占大部分面积 + 发送图标按钮
-        // 输入条亮色背景与深色文字/图标全部显式定死：不依赖主题（部分 ROM 暗色模式会反色）
+        // T62：背景与文字取主题属性——随系统亮暗与厂商主题，不再写死亮色
         inputBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(0xFFFFFFFF.toInt())
+            setBackgroundColor(UiTheme.background(this@ScreenActivity))
         }
         inputEdit = EditText(this).apply {
             hint = getString(R.string.hint_input)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                         android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             maxLines = 3
-            setTextColor(0xFF222222.toInt())
-            setHintTextColor(0xFF999999.toInt())
+            setTextColor(UiTheme.text(this@ScreenActivity))
+            setHintTextColor(UiTheme.textSecondary(this@ScreenActivity))
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun afterTextChanged(s: android.text.Editable?) {
                     // 含自动回绕超过 3 行 → 自动切到多行编辑模式
@@ -321,9 +325,9 @@ class ScreenActivity : Activity() {
         }
         inputBar.addView(inputEdit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        // 输入条是亮色背景，发送图标用深色 tint 才可见
+        // 输入条背景随主题，发送图标 tint 用主题主文字色保证可见
         sendBtn = iconButton(R.drawable.ic_send, R.string.cd_send).apply {
-            setImageTintList(android.content.res.ColorStateList.valueOf(0xFF333333.toInt()))
+            setImageTintList(android.content.res.ColorStateList.valueOf(UiTheme.text(this@ScreenActivity)))
         }
         sendBtn.setOnClickListener { sendText() }
         inputBar.addView(sendBtn)
@@ -334,9 +338,9 @@ class ScreenActivity : Activity() {
             text = getString(R.string.connecting)
             textSize = 12f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            // 白字需要黑底承托：此处背景来自主题窗底（固定 Light = 白），白字会隐形
-            setBackgroundColor(Color.BLACK)
+            // T62：状态行随主题（亮色主题深字浅底、深色主题浅字深底）
+            setTextColor(UiTheme.textSecondary(this@ScreenActivity))
+            setBackgroundColor(UiTheme.background(this@ScreenActivity))
         }
         screenPane.addView(statusText, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(24)))
@@ -404,9 +408,10 @@ class ScreenActivity : Activity() {
 
     /** 多行编辑模式：顶部工具栏（回车开关/返回查看/语音/发送[高亮]）+ 全屏编辑框。 */
     private fun buildEditPane(): LinearLayout {
+        // T62：编辑页是页面级界面，背景/文字取主题属性随亮暗走
         editPane = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(UiTheme.background(this@ScreenActivity))
             visibility = View.GONE
         }
 
@@ -416,26 +421,28 @@ class ScreenActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         submitBtn2 = iconButton(R.drawable.ic_enter, R.string.cd_submit).apply {
-            setImageTintList(android.content.res.ColorStateList.valueOf(Color.LTGRAY))
+            setImageTintList(UiTheme.tint(UiTheme.text(this@ScreenActivity)))
             setOnClickListener { app.settings.voiceSubmit = !app.settings.voiceSubmit; syncSubmitButtons() }
         }
         bar.addView(submitBtn2)
 
-        val singleLineBtn = iconButton(R.drawable.ic_eye, R.string.cd_singleline)
+        val singleLineBtn = iconButton(R.drawable.ic_eye, R.string.cd_singleline).apply {
+            setImageTintList(UiTheme.tint(UiTheme.text(this@ScreenActivity)))
+        }
         singleLineBtn.setOnClickListener { openViewer() }
         bar.addView(singleLineBtn)
 
         voiceBtn2 = iconButton(R.drawable.ic_mic, R.string.cd_voice).apply {
-            setImageTintList(android.content.res.ColorStateList.valueOf(Color.LTGRAY))
+            setImageTintList(UiTheme.tint(UiTheme.text(this@ScreenActivity)))
         }
         voiceBtn2.setOnClickListener { toggleVoice() }
         bar.addView(voiceBtn2)
 
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
 
-        // 发送按钮高亮（默认按钮风格）
+        // 发送按钮高亮（主题强调色底 + 白图标）
         sendBtn2 = iconButton(R.drawable.ic_send, R.string.cd_send, padX = 20, padY = 8).apply {
-            setBackgroundColor(0xFF1E88E5.toInt())
+            setBackgroundColor(UiTheme.accent(this@ScreenActivity))
         }
         sendBtn2.setOnClickListener { sendText() }
         bar.addView(sendBtn2)
@@ -448,10 +455,8 @@ class ScreenActivity : Activity() {
                         android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 6
             gravity = Gravity.TOP
-            // 编辑面板是硬编码黑底，主题固定 Light 给深色文字 → 黑字黑底隐形
-            //（暗色模式下尤其明显）；文字/提示色显式定死，与系统主题解耦
-            setTextColor(Color.WHITE)
-            setHintTextColor(0xFF999999.toInt())
+            setTextColor(UiTheme.text(this@ScreenActivity))
+            setHintTextColor(UiTheme.textSecondary(this@ScreenActivity))
         }
         editPane.addView(multilineEdit, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -462,8 +467,9 @@ class ScreenActivity : Activity() {
         val on = app.settings.voiceSubmit
         submitBtn.setImageTintList(android.content.res.ColorStateList.valueOf(
             if (on) 0xFF4CAF50.toInt() else Color.WHITE))
-        submitBtn2.setImageTintList(android.content.res.ColorStateList.valueOf(
-            if (on) 0xFF4CAF50.toInt() else Color.LTGRAY))
+        // 编辑页工具栏在主题背景上：常态用主文字色（白图标会隐形），开启态仍用绿色高亮
+        submitBtn2.setImageTintList(UiTheme.tint(
+            if (on) 0xFF4CAF50.toInt() else UiTheme.text(this)))
     }
 
     /** 多行编辑模式 ↔ 查看模式切换（文本互通）。 */
@@ -592,14 +598,14 @@ class ScreenActivity : Activity() {
     }
 
     private fun syncVoiceButtons() {
-        // 录音中图标转红提示；查看模式白 / 多行模式灰的常态由各自创建时的 tint 决定
+        // 录音中图标转红提示；查看模式白（画面衬底上）/ 多行模式主文字色（主题背景上）
         if (recording) {
             val red = android.content.res.ColorStateList.valueOf(0xFFE53935.toInt())
             voiceBtn.setImageTintList(red)
             voiceBtn2.setImageTintList(red)
         } else {
             voiceBtn.setImageTintList(android.content.res.ColorStateList.valueOf(Color.WHITE))
-            voiceBtn2.setImageTintList(android.content.res.ColorStateList.valueOf(Color.LTGRAY))
+            voiceBtn2.setImageTintList(UiTheme.tint(UiTheme.text(this)))
         }
     }
 
@@ -664,9 +670,11 @@ class ScreenActivity : Activity() {
                 if (app.connection === connection) app.connection = null
                 handler.post {
                     connecting = false
-                    statusText.text = getString(R.string.connect_failed_fmt, e.message)
-                    if (!isFinishing) Toast.makeText(this,
-                        getString(R.string.connect_failed_fmt, e.message), Toast.LENGTH_LONG).show()
+                    // T62：按结构化错误码本地化（core 异常只带码；套接字等原样展示 message）
+                    statusText.text = getString(R.string.connect_failed_fmt, ErrorTexts.connect(this@ScreenActivity, e))
+                    if (!isFinishing) Toast.makeText(this@ScreenActivity,
+                        getString(R.string.connect_failed_fmt, ErrorTexts.connect(this@ScreenActivity, e)),
+                        Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -697,21 +705,25 @@ class ScreenActivity : Activity() {
                         getString(R.string.capture_denied_toast), Toast.LENGTH_LONG).show()
                 }
                 is ServerResponse.Error -> handler.post {
+                    // T62：Mac 端错误按码本地化（未知码回退 Mac 原始 message）
                     Toast.makeText(this@ScreenActivity,
-                        getString(R.string.connect_failed_fmt, response.message), Toast.LENGTH_SHORT).show()
+                        getString(R.string.connect_failed_fmt,
+                            ErrorTexts.macError(this@ScreenActivity, response.code, response.message)),
+                        Toast.LENGTH_SHORT).show()
                 }
                 else -> {}
             }
         }
-        override fun onClosed(reason: String?) {
+        override fun onClosed(reason: CloseReason?) {
             handler.post {
                 connected = false
                 connectedBaseText = null
                 handler.removeCallbacks(pingTask)
                 handler.removeCallbacks(logFlushTask)
-                AppLog.w("Screen", "连接断开：${reason ?: "未知原因"}")
+                AppLog.w("Screen", "连接断开：${reason?.code ?: "未知原因"}")
                 videoView.clear()
-                statusText.text = getString(R.string.disconnected_fmt, reason) + getString(R.string.auto_reconnecting)
+                statusText.text = getString(R.string.disconnected_fmt,
+                    ErrorTexts.closed(this@ScreenActivity, reason)) + getString(R.string.auto_reconnecting)
                 syncStatusVisibility()
                 // 熄屏期间被 Mac 空闲看门狗掐断（ping 被深睡推迟超 45s）等场景：自动重连一次。
                 // 只试一次避免 Mac 端真的下线时无限循环；失败后可手动返回重连或等下次 onResume。
@@ -1017,8 +1029,11 @@ class ScreenActivity : Activity() {
             }
             syncVoiceButtons()
             voiceRecognizer?.destroy()
+            // T62：识别语言跟随当前界面语言；小米适配器中文变体统一 zh-CN（MiBrain 支持最好）
             val config = SpeechRecognitionConfig.forMode(mode,
-                app.settings.builtinEnginePkg, app.settings.localModelTag)
+                app.settings.builtinEnginePkg, app.settings.localModelTag,
+                uiLocale = AppLocale.effective(this),
+                unifyChineseToZhCn = app.voiceAdapterKind == VoiceAdapterKind.XIAOMI)
             AppLog.i("Voice", "启动语音：mode=${mode.storageValue} " +
                 "adapter=${app.voiceAdapterKind.label()} engine=${config.enginePkg.ifBlank { "-" }} " +
                 "lang=${config.languageTag.ifBlank { "-" }}")
@@ -1100,22 +1115,24 @@ class ScreenActivity : Activity() {
             }
             val wav = WavEncoder.encode(pcm)
             try {
-                // 云端走 OpenAI 兼容转写接口；本地大模型（T59）走本机 OpenAI 兼容
-                // chat/completions（模型名空则转写器自动经 /v1/models 探测取首个）
+                // 云端走 OpenAI 兼容转写接口（T62：识别语言跟随界面语言）；本地大模型（T59）走
+                // 本机 OpenAI 兼容 chat/completions（模型名空则自动探测，指令按界面语言传入）
                 val text = if (mode == VoiceMode.CLOUD) {
-                    CloudTranscriber(app.settings.cloudTranscriberConfig(),
-                                     com.macscreen.client.HttpPosterImpl()).transcribe(wav)
+                    CloudTranscriber(app.settings.cloudTranscriberConfig(
+                        SpeechLanguage.iso(AppLocale.effective(this))),
+                        com.macscreen.client.HttpPosterImpl()).transcribe(wav)
                 } else {
                     LocalLlmTranscriber(
                         LocalLlmTranscriberConfig(app.settings.localLlmUrl,
-                                                  app.settings.localLlmModel),
+                            app.settings.localLlmModel, prompt = getString(R.string.llm_prompt)),
                         com.macscreen.client.HttpPosterImpl()).transcribe(wav)
                 }
                 handler.post { onVoiceResult(text) }
             } catch (e: Exception) {
                 AppLog.w("Voice", "转写失败：mode=${mode.storageValue} ${e.message}")
                 handler.post {
-                    toastMsg(getString(R.string.cloud_fail_fmt, e.message))
+                    // T62：按结构化错误码本地化
+                    toastMsg(getString(R.string.cloud_fail_fmt, ErrorTexts.transcribe(this@ScreenActivity, e)))
                     syncVoiceButtons()
                 }
             }

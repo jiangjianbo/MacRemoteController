@@ -1,6 +1,8 @@
 package com.macscreen.client
 
+import com.macscreen.core.voice.SpeechLanguage
 import com.macscreen.core.voice.VoiceMode
+import java.util.Locale
 
 /**
  * 本地语音识别运行配置（T53）：由设置页的「语音模式 + 引擎 + 模型」选择生成，
@@ -15,13 +17,22 @@ data class SpeechRecognitionConfig(
     val preferOffline: Boolean? = null,
 ) {
     companion object {
-        /** 按语音模式生成配置（云端模式不经过此路径）。 */
-        fun forMode(mode: VoiceMode, enginePkg: String, localModelTag: String): SpeechRecognitionConfig =
+        /**
+         * 按语音模式生成配置（云端模式不经过此路径）。
+         * T62：内置识别的识别语言跟随当前界面语言（[uiLocale]，跟随系统时即系统语言）；
+         * [unifyChineseToZhCn]=小米适配器时中文变体统一为 zh-CN（MiBrain 对 zh-CN 支持最好）。
+         * 本地识别模型模式仍按模型选择的语言（含「跟随系统语言」项），不随界面语言强制覆盖。
+         */
+        fun forMode(mode: VoiceMode, enginePkg: String, localModelTag: String,
+                    uiLocale: Locale = Locale.getDefault(),
+                    unifyChineseToZhCn: Boolean = false): SpeechRecognitionConfig =
             if (mode == VoiceMode.LOCAL_MODEL) {
                 SpeechRecognitionConfig(enginePkg = enginePkg,
                     languageTag = localModelTag, preferOffline = true)
             } else {
-                SpeechRecognitionConfig(enginePkg = enginePkg)
+                SpeechRecognitionConfig(enginePkg = enginePkg,
+                    languageTag = SpeechLanguage.tagFor(uiLocale,
+                        chineseVariant = if (unifyChineseToZhCn) "zh-CN" else null))
             }
     }
 }

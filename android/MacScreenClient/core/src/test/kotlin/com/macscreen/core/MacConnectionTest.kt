@@ -97,13 +97,13 @@ class MacConnectionTest {
         val events = mutableListOf<ServerResponse>()
         var helloAck: ServerResponse.HelloAck? = null
         var screenInfo: ScreenInfo? = null
-        var closed: String? = null
+        var closed: CloseReason? = null
 
         override fun onHelloAck(ack: ServerResponse.HelloAck) { helloAck = ack }
         override fun onScreenInfo(info: ScreenInfo) { screenInfo = info }
         override fun onFrame(jpeg: ByteArray) { frames.add(jpeg) }
         override fun onEvent(response: ServerResponse) { events.add(response) }
-        override fun onClosed(reason: String?) { closed = reason ?: "" }
+        override fun onClosed(reason: CloseReason?) { closed = reason }
     }
 
     @Test
@@ -196,10 +196,13 @@ class MacConnectionTest {
         server.start()
         val listener = Listener()
         val connection = MacConnection(transport)
-        val ex = assertFailsWith<SecurityException> {
+        val ex = assertFailsWith<MacConnectException> {
             connection.connect("pipe", 1, "WRONG", "手机", listener, timeoutMs = 3000,
                                pairKey = testPairKey)
         }
+        // T62：错误码结构化（供手机端本地化），remoteCode 带回 Mac 端的 "auth"；message 仍供日志
+        assertEquals(ConnectError.AUTH_REJECTED, ex.code)
+        assertEquals("auth", ex.remoteCode)
         assertTrue(ex.message!!.contains("auth"))
         assertFalse(connection.connected, "鉴权失败不应保持连接")
         server.join(3000)
@@ -210,11 +213,52 @@ class MacConnectionTest {
         val transport = PipeTransport()   // 服务器不回包
         val listener = Listener()
         val connection = MacConnection(transport)
-        val ex = assertFailsWith<Exception> {
+        val ex = assertFailsWith<MacConnectException> {
             connection.connect("pipe", 1, "good", "手机", listener, timeoutMs = 300,
                                pairKey = testPairKey)
         }
-        assertTrue(ex is java.io.IOException || ex is IllegalStateException)
+        assertEquals(ConnectError.HANDSHAKE_TIMEOUT, ex.code)
         assertFalse(connection.connected)
+    }
+
+    /** T62：缺配对密钥 / 已连接 / 未连接 都带结构化错误码，手机端据此出本地化提示。 */
+    @Test
+    fun connectErrorsCarryCodes() {
+        val transport = PipeTransport()
+        val connection = MacConnection(transport)
+        assertEquals(ConnectError.PAIR_KEY_MISSING,
+            assertFailsWith<MacConnectException> {
+                connection.connect("pipe", 1, "t", "手机", Listener(), timeoutMs = 300)
+            }.code)
+        assertEquals(ConnectError.PAIR_KEY_INVALID,
+            assertFailsWith<MacConnectException> {
+                connection.connect("pipe", 1, "t", "手机", Listener(), timeoutMs = 300, pairKey = "short")
+            }.code)
+        assertEquals(ConnectError.NOT_CONNECTED,
+            assertFailsWith<MacConnectException> { connection.send(Requests.ping()) }.code)
+    }
+
+    /** T62：本端 close() 后读线程以「对端关闭」原因回调，且只回调一次。 */
+    @Test
+    fun closeReportsStructuredReason() {
+        val transport = PipeTransport()
+        val server = Thread {
+            val frames = transport.serverReadFrames()
+            if (frames.isNotEmpty()) {
+                val ackJson = JSONObject("""{"op":"hello-ack","ok":true,"protocol":1,"serverName":"Mac","mock":false}""")
+                transport.serverWrite(ProtocolFrame.json(
+                    HelloCipher.seal(ackJson, testPairKey)!!.toString().toByteArray()))
+            }
+            try { Thread.sleep(1500) } catch (_: Exception) {}
+        }
+        server.start()
+        val listener = Listener()
+        val connection = MacConnection(transport)
+        connection.connect("pipe", 1, "good", "手机", listener, timeoutMs = 3000, pairKey = testPairKey)
+        connection.close()
+        val deadline = System.currentTimeMillis() + 2000
+        while (listener.closed == null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(CloseReason(CloseReason.PEER_CLOSED), listener.closed)
+        server.join(3000)
     }
 }

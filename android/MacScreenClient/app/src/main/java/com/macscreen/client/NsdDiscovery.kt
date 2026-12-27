@@ -10,10 +10,13 @@ class NsdDiscovery(private val nsdManager: NsdManager, private val handler: Hand
 
     data class Found(val name: String, val host: String, val port: Int)
 
+    /** 错误种类（T62）：文案不在此拼死，UI 按种类+错误码本地化。 */
+    enum class ErrorKind { START_FAILED, RESOLVE_FAILED }
+
     interface Callback {
         fun onFound(service: Found)
         fun onLost(name: String)
-        fun onError(message: String)
+        fun onError(kind: ErrorKind, errorCode: Int, detail: String?)
     }
 
     private var discoveryListener: NsdManager.DiscoveryListener? = null
@@ -25,7 +28,7 @@ class NsdDiscovery(private val nsdManager: NsdManager, private val handler: Hand
         discoveryListener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {}
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-                handler.post { cb.onError("发现启动失败 (err=$errorCode)") }
+                handler.post { cb.onError(ErrorKind.START_FAILED, errorCode, null) }
             }
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 // 解析地址需要 Resolve，逐个解析
@@ -53,7 +56,7 @@ class NsdDiscovery(private val nsdManager: NsdManager, private val handler: Hand
         try {
             nsdManager.resolveService(info, resolver)
         } catch (e: Exception) {
-            handler.post { cb.onError("解析失败：${e.message}") }
+            handler.post { cb.onError(ErrorKind.RESOLVE_FAILED, -1, e.message) }
         }
     }
 

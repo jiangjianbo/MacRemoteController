@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.9-t57"   // T57 语音设置页测试按钮（按表单所选实测识别）；设置→应用 可核对
+        versionCode = 13
+        versionName = "1.10-t58"   // T58 设置页语音测试权限引导补全（引擎侧跳转与投屏页对齐）；设置→应用 可核对
     }
 
     compileOptions {

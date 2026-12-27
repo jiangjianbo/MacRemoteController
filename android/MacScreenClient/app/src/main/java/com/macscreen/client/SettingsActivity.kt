@@ -345,7 +345,8 @@ class SettingsActivity : Activity() {
                     AppLog.w("VoiceTest", "识别器权限不足（bound=${adapter.boundEnginePkg ?: "-"}）")
                     if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                         == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        Toast.makeText(this, getString(R.string.err_mic_permission), Toast.LENGTH_LONG).show()
+                        // T58：引擎应用自身缺麦克风权限——弹对话框跳该引擎设置（与投屏页 T56 对齐）
+                        showEngineMicPermissionDialog(adapter.boundEnginePkg)
                     } else {
                         showMicDialog()
                     }
@@ -487,6 +488,21 @@ class SettingsActivity : Activity() {
             .setMessage(getString(R.string.mic_perm_msg))
             .setPositiveButton(getString(R.string.btn_open_app_settings)) { _, _ ->
                 runCatching { startActivity(VoiceEngines.appPermissionSettings(this)) }
+                    .onFailure { Toast.makeText(this, getString(R.string.open_settings_fail), Toast.LENGTH_SHORT).show() }
+            }
+            .setNegativeButton(getString(R.string.action_ok), null)
+            .create()
+        if (!isFinishing) dialog.show()
+    }
+
+    /** 语音引擎侧缺麦克风权限（T58 与投屏页 T56 对齐）：跳该引擎应用的系统详情页开启麦克风。 */
+    private fun showEngineMicPermissionDialog(enginePkg: String?) {
+        val engineName = enginePkg ?: getString(R.string.engine_label_default)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.voice_engine_mic_title))
+            .setMessage(getString(R.string.voice_engine_mic_msg, engineName))
+            .setPositiveButton(getString(R.string.btn_open_engine_settings)) { _, _ ->
+                runCatching { startActivity(VoiceEngines.appPermissionSettings(this, enginePkg ?: packageName)) }
                     .onFailure { Toast.makeText(this, getString(R.string.open_settings_fail), Toast.LENGTH_SHORT).show() }
             }
             .setNegativeButton(getString(R.string.action_ok), null)

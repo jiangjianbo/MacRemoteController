@@ -72,15 +72,16 @@ public enum PairingUri {
 public enum Requests {
     /// hello 握手（T43 设备记忆）：token 为扫码配对的全局令牌（首次配对）；
     /// deviceId 为安装级 UUID，deviceToken 为配对签发的专用令牌（免扫码直连），
-    /// model 为手机型号（iPhone/iPad → Mac 端归为 iOS）。
+    /// model 为手机型号，osVersion 为系统版本（如 "iOS 17.4"，T51 握手上报，Mac 列表展示）。
     public static func hello(token: String? = nil, deviceName: String,
                              deviceId: String? = nil, deviceToken: String? = nil,
-                             model: String? = nil) -> [String: Any] {
+                             model: String? = nil, osVersion: String? = nil) -> [String: Any] {
         var dict: [String: Any] = ["op": "hello", "deviceName": deviceName]
         if let t = token, !t.isEmpty { dict["token"] = t }
         if let d = deviceId, !d.isEmpty { dict["deviceId"] = d }
         if let dt = deviceToken, !dt.isEmpty { dict["deviceToken"] = dt }
         if let m = model, !m.isEmpty { dict["model"] = m }
+        if let os = osVersion, !os.isEmpty { dict["osVersion"] = os }
         return dict
     }
 

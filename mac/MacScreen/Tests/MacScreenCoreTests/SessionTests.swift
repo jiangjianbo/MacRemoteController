@@ -528,6 +528,34 @@ extension SessionTests {
         conn.close()
     }
 
+    /// T51：hello 上报 osVersion → 设备目录 platform 存真实系统版本；
+    /// 直连也刷新（系统升级后再次直连，目录跟着更新）。
+    func testHelloOsVersionRegisteredAndRefreshed() {
+        let dir = InMemoryDeviceDirectory()
+        let (session, conn) = makeSession(devices: dir)
+        sendHello(conn, ["op": "hello", "token": "goodtoken", "deviceName": "李四的手机",
+                         "deviceId": "phone-uuid-os", "model": "Redmi K80",
+                         "osVersion": "Android 15"])
+        runOnSessionQueue(session) {}
+        let issued = ackEvent(conn)?["deviceToken"] as? String
+        XCTAssertNotNil(issued, "配对成功应签发专用令牌")
+        let d = dir.device(id: "phone-uuid-os")
+        XCTAssertEqual(d?.model, "Redmi K80")
+        XCTAssertEqual(d?.platform, "Android 15", "目录应保存 hello 上报的系统版本")
+        conn.close()
+
+        // 直连（持专用令牌）携带更新后的系统版本 → 刷新目录 platform
+        let (session2, conn2) = makeSession(devices: dir)
+        sendHello(conn2, ["op": "hello", "deviceToken": issued!, "deviceId": "phone-uuid-os",
+                          "deviceName": "李四的手机", "model": "Redmi K80",
+                          "osVersion": "Android 16"])
+        runOnSessionQueue(session2) {}
+        XCTAssertEqual(ackEvent(conn2)?["ok"] as? Bool, true, "直连应成功")
+        XCTAssertEqual(dir.device(id: "phone-uuid-os")?.platform, "Android 16",
+                       "直连上报的新系统版本应刷新目录")
+        conn2.close()
+    }
+
     /// 场景2：登记过的手机有历史记录可看——直连刷新 lastSeen/lastHost，firstSeen 保留。
     /// 场景3：受信任设备持专用令牌再次连接 → 免扫码直连成功。
     func testDeviceTokenReconnectWithoutPairing() throws {

@@ -54,6 +54,8 @@ public struct Request {
     public var deviceToken: String? { string("deviceToken") }
     /// 手机型号（如 "Pixel 7" / "iPhone15,3"）。
     public var model: String? { string("model") }
+    /// 手机操作系统版本（如 "Android 15" / "iOS 17.4"），T51 握手上报。
+    public var osVersion: String? { string("osVersion") }
     public var submit: Bool? { bool("submit") }
 }
 

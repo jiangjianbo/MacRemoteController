@@ -76,10 +76,12 @@ JSON 控制消息（UTF-8，均为单层对象，请求带 `op`，响应带 `op`
 base64(12B nonce||密文||16B tag)}`（内层为原 JSON，token/deviceId/deviceToken 不出明文），
 hello-ack 同样封信封（deviceToken 不出明文）；解密失败按鉴权失败断开；无密钥无法握手。
 握手后的控制消息不含敏感字段，保持明文 JSON。
-手机→Mac：hello 信封内层 `{token,deviceName,deviceId?,deviceToken?,model?}`(必须第一条且必须加密；
+手机→Mac：hello 信封内层 `{token,deviceName,deviceId?,deviceToken?,model?,osVersion?}`(必须第一条且必须加密；
 deviceId 为手机安装级 UUID，首次配对成功后 Mac 按 deviceId 登记设备并签发专用 deviceToken 回传；
 后续 hello 只带 deviceToken 即可免扫码直连，同时刷新设备目录的 lastSeen/lastHost；token 与
-deviceToken 至少其一)、`ping`、`get-status`、`subscribe{video,active?,viewportW?}`
+deviceToken 至少其一；model=手机机型、osVersion=系统版本（如 "Android 15"/"iOS 17.4"，
+T51 握手上报，登记进设备目录并在菜单栏设备列表展示；直连同样刷新)、`ping`、`get-status`、
+`subscribe{video,active?,viewportW?}`
 (active=false=退后台保订阅降帧；viewportW=手机视口宽px，Mac按min(设置,视口)缩放)、
 `set-capture{enabled?,fps?,quality?,maxWidth?}`、`list-windows`、`activate-window{windowId}`、
 `mouse{action: click|double|right|down|move|drag|up, x, y}`(x,y 为 0~1 归一化坐标)、

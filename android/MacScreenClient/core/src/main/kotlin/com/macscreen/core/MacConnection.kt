@@ -93,12 +93,13 @@ class MacConnection(private val transport: Transport) {
     fun connect(host: String, port: Int, token: String, deviceName: String,
                 listener: MacConnectionListener, timeoutMs: Int = 5000,
                 deviceId: String? = null, deviceToken: String? = null,
-                model: String? = null, pairKey: String? = null): ServerResponse.HelloAck {
+                model: String? = null, osVersion: String? = null,
+                pairKey: String? = null): ServerResponse.HelloAck {
         synchronized(lock) {
             if (connected) throw IllegalStateException("已连接")
             val inner = Requests.hello(token = token, deviceName = deviceName,
                                        deviceId = deviceId, deviceToken = deviceToken,
-                                       model = model)
+                                       model = model, osVersion = osVersion)
             // T44：hello 一律加密信封（无 pairKey 直接失败——密钥只能来自扫码配对）
             val pk = pairKey ?: throw SecurityException("缺少配对密钥，请扫码配对")
             val envelope = HelloCipher.seal(JSONObject(String(inner)), pk)

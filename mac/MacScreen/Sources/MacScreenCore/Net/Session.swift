@@ -142,10 +142,11 @@ public final class Session {
             deviceName = req.deviceName ?? device.name
             let refreshed = dir.registerOrUpdate(id: device.id, name: deviceName,
                                                  model: req.model ?? "",
-                                                 platform: "",  // 空串保留旧值
+                                                 platform: platform(of: req),
                                                  host: peerHost)
             dir.renewToken(id: device.id, at: Date())   // 活跃续期
-            Log.i("设备直连（\(device.trusted ? "受信任" : "令牌有效")）：\(deviceName) (\(connection.peerAddress))")
+            Log.i("设备直连（\(device.trusted ? "受信任" : "令牌有效")）：\(deviceName)"
+                + "（\(describeDevice(req))）(\(connection.peerAddress))")
             completeHello(req, deviceToken: refreshed.token)
             return
         }
@@ -173,7 +174,7 @@ public final class Session {
             dir.renewToken(id: did, at: Date())
             dir.setTrusted(id: did, trusted: true)
             issued = d.token
-            Log.i("设备配对登记：\(deviceName)（\(d.model.isEmpty ? "未知型号" : d.model)，信任：是）")
+            Log.i("设备配对登记：\(deviceName)（\(describeDevice(req))，信任：是）")
         }
         completeHello(req, deviceToken: issued)
     }
@@ -206,11 +207,21 @@ public final class Session {
                                            id: req.id))
     }
 
-    /// 平台推断：由型号/名称粗分（仅记录展示用，不影响鉴权）。
+    /// 平台/系统版本：优先 hello.osVersion 上报值（T51，如 "Android 15"），
+    /// 缺失时退回由型号/名称粗分的推断（老用例/精简客户端兜底，仅记录展示用）。
     private func platform(of req: Request) -> String {
+        if let os = req.osVersion, !os.isEmpty { return os }
         let s = (req.model ?? "") + " " + (req.deviceName ?? "")
         if s.lowercased().contains("iphone") || s.lowercased().contains("ipad") { return "iOS" }
         return "Android"
+    }
+
+    /// 设备描述（日志用）："Pixel 7 · Android 15"；缺失项逐个省略。
+    private func describeDevice(_ req: Request) -> String {
+        var parts: [String] = []
+        if let m = req.model, !m.isEmpty { parts.append(m) }
+        if let os = req.osVersion, !os.isEmpty { parts.append(os) }
+        return parts.isEmpty ? "未知设备" : parts.joined(separator: " · ")
     }
 
     /// peerAddress（"host:port"）→ host 部分。

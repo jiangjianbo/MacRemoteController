@@ -360,8 +360,9 @@ extension MenuBarController: NSTableViewDataSource, NSTableViewDelegate {
         switch tableColumn?.identifier.rawValue {
         case "device":
             let model = d.model.isEmpty ? "未知型号" : d.model
+            let os = d.platform.isEmpty ? "" : " · \(d.platform)"
             let mark = d.trusted ? "✓ " : ""
-            cell.stringValue = "\(mark)\(d.name)\n\(model)"
+            cell.stringValue = "\(mark)\(d.name)\n\(model)\(os)"
         case "last":
             let formatter = DateFormatter()
             formatter.dateFormat = "MM-dd HH:mm"

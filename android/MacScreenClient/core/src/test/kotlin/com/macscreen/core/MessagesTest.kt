@@ -144,16 +144,18 @@ class MessagesTest {
 
     @Test
     fun helloCarriesDeviceMemoryFields() {
-        // T43 设备记忆：deviceId/deviceToken/model 可选字段
+        // T43 设备记忆：deviceId/deviceToken/model 可选字段；T51 osVersion 系统版本
         val full = JSONObject(String(Requests.hello(
             token = null, deviceName = "张三的手机",
-            deviceId = "uuid-1", deviceToken = "tok-abc", model = "Pixel 7")))
+            deviceId = "uuid-1", deviceToken = "tok-abc", model = "Pixel 7",
+            osVersion = "Android 15")))
         assertEquals("hello", full.getString("op"))
         assertEquals("张三的手机", full.getString("deviceName"))
         assertFalse(full.has("token"), "直连路径不带全局令牌")
         assertEquals("uuid-1", full.getString("deviceId"))
         assertEquals("tok-abc", full.getString("deviceToken"))
         assertEquals("Pixel 7", full.getString("model"))
+        assertEquals("Android 15", full.getString("osVersion"))
 
         // 配对路径：仅全局令牌 + deviceId（签发专用令牌用）
         val pairing = JSONObject(String(Requests.hello(
@@ -162,6 +164,7 @@ class MessagesTest {
         assertEquals("pair-token", pairing.getString("token"))
         assertEquals("uuid-2", pairing.getString("deviceId"))
         assertFalse(pairing.has("deviceToken"))
+        assertFalse(pairing.has("osVersion"), "osVersion 未传时不落字段")
     }
 
     @Test

@@ -221,7 +221,7 @@ if args.badToken {
 if args.scenario == "pair-reconnect" {
     // 第一次连接：全局令牌配对（带 deviceId）→ Mac 签发专用令牌
     sim.sendEncryptedHello(["op": "hello", "token": args.token, "deviceName": "PhoneSimulator",
-                            "deviceId": "sim-device-001", "model": "PhoneSimulator", "id": 1])
+                            "deviceId": "sim-device-001", "model": "PhoneSimulator", "osVersion": "SimOS 15", "id": 1])
     let ack1 = sim.waitForAck(timeout: 5)
     let issued = ack1?["deviceToken"] as? String ?? ""
     sim.check("配对成功且签发专用令牌",
@@ -238,7 +238,7 @@ if args.scenario == "pair-reconnect" {
         exit(1)
     }
     sim2.sendEncryptedHello(["op": "hello", "deviceToken": issued, "deviceId": "sim-device-001",
-                             "deviceName": "PhoneSimulator", "model": "PhoneSimulator", "id": 2])
+                             "deviceName": "PhoneSimulator", "model": "PhoneSimulator", "osVersion": "SimOS 15", "id": 2])
     let ack2 = sim2.waitForAck(timeout: 5)
     sim2.check("专用令牌免扫码直连成功", (ack2?["ok"] as? Bool) == true,
                detail: "\(String(describing: ack2))")
@@ -251,7 +251,8 @@ guard !args.token.isEmpty else {
 }
 
 // 1. hello 握手
-sim.sendEncryptedHello(["op": "hello", "token": args.token, "deviceName": "PhoneSimulator", "id": 1])
+sim.sendEncryptedHello(["op": "hello", "token": args.token, "deviceName": "PhoneSimulator",
+                        "model": "PhoneSimulator", "osVersion": "SimOS 15", "id": 1])
 let ack = sim.waitForAck(timeout: 5)
 sim.check("hello-ack 收到且 ok", (ack?["ok"] as? Bool) == true,
           detail: "\(String(describing: ack))")

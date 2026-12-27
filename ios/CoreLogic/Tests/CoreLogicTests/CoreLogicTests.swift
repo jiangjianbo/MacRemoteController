@@ -205,6 +205,12 @@ final class RequestsTests: XCTestCase {
     func testFactories() {
         XCTAssertEqual(Requests.hello(token: "tk", deviceName: "iPhone")["op"] as? String, "hello")
         XCTAssertEqual(Requests.hello(token: "tk", deviceName: "iPhone")["token"] as? String, "tk")
+        // T51：osVersion 系统版本字段（传了才落字段）
+        let osHello = Requests.hello(token: "tk", deviceName: "iPhone",
+                                     model: "iPhone15,3", osVersion: "iOS 17.4")
+        XCTAssertEqual(osHello["osVersion"] as? String, "iOS 17.4")
+        XCTAssertEqual(osHello["model"] as? String, "iPhone15,3")
+        XCTAssertNil(Requests.hello(token: "tk", deviceName: "iPhone")["osVersion"])
         XCTAssertEqual(Requests.ping()["op"] as? String, "ping")
         XCTAssertEqual(Requests.subscribe(video: true)["video"] as? Bool, true)
         // T42：退后台降帧 + 视口缩放字段（可选，老 Mac 端忽略）

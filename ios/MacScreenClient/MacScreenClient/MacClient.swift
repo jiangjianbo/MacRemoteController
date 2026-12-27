@@ -49,7 +49,7 @@ final class MacClient {
     func connect(host: String, port: UInt16, token: String, deviceName: String,
                  timeout: TimeInterval = 5,
                  deviceId: String? = nil, deviceToken: String? = nil, model: String? = nil,
-                 pairKey: String = "",
+                 osVersion: String? = nil, pairKey: String = "",
                  completion: @escaping (Result<HelloAck, Error>) -> Void) {
         close(reason: nil, notify: false)
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
@@ -92,7 +92,7 @@ final class MacClient {
                 // T44：hello 一律加密信封（无 pairKey 直接失败——密钥只能来自扫码配对）。
                 let inner = Requests.hello(token: token, deviceName: deviceName,
                                            deviceId: deviceId, deviceToken: deviceToken,
-                                           model: model)
+                                           model: model, osVersion: osVersion)
                 guard let envelope = HelloCipher.seal(inner, pairKey: pairKey) else {
                     finish(.failure(ConnectError.refused("配对密钥无效（应为 64 位 hex），请重新扫码")))
                     return

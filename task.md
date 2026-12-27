@@ -210,3 +210,11 @@
       解密失败明文 error + 断开）；手机端无 pairKey 拒绝连接（提示重新扫码）；
       三端 HelloCipher（CryptoKit / javax.crypto，同格式）+ 单测；PhoneSimulator 全加密
       握手，e2e 跨实现互操作 PASS；变异验证：ack 明文回退被测试拦截。
+- [x] T51 握手设备画像：hello 内层新增 osVersion（手机系统版本，如 "Android 15"/
+      "iOS 17.4"），model（机型）本就有——三端（Android/iOS/PhoneSimulator）握手统一上报；
+      Mac 端 Request 解析 + 设备目录 platform 字段存真实系统版本（原为按名字推断的
+      "Android"/"iOS"，缺失时仍退回推断兜底）；配对登记/直连日志带「机型 · 系统版本」；
+      直连也刷新（系统升级后免扫码重连即更新目录）；菜单栏设备列表显示「机型 · 系统」；
+      单测：Session 登记与直连刷新 / Android core、iOS CoreLogic hello 字段断言；
+      e2e（9767 端口手动复刻）PASS，登记日志验证「PhoneSimulator · SimOS 15」；
+      versionCode 7（1.4-t51）。

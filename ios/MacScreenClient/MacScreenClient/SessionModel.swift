@@ -95,6 +95,7 @@ final class SessionModel: ObservableObject {
                        deviceName: settings.deviceName,
                        deviceId: deviceId, deviceToken: saved?.deviceToken,
                        model: UIDevice.current.model,
+                       osVersion: "iOS " + UIDevice.current.systemVersion,
                        pairKey: settings.pairKey) { [weak self] result in
             guard let self = self else { return }
             self.connecting = false

@@ -124,18 +124,19 @@ object Requests {
      * hello 握手（T43 设备记忆）。
      * - token：扫码配对拿到的全局令牌（首次配对路径）；deviceToken 直连路径可不传。
      * - deviceId：手机安装级稳定 UUID（Mac 端目录主键）；deviceToken：配对时签发的
-     *   专用令牌（保存后免扫码直连）；model：手机型号（Mac 列表展示）。
-     * 老签名 hello(token, deviceName) 行为不变。
+     *   专用令牌（保存后免扫码直连）；model：手机型号；osVersion：系统版本
+     *   （如 "Android 15"，T51 握手上报，Mac 列表展示）。
      */
     fun hello(token: String? = null, deviceName: String,
               deviceId: String? = null, deviceToken: String? = null,
-              model: String? = null): ByteArray {
+              model: String? = null, osVersion: String? = null): ByteArray {
         val o = JSONObject().put("op", "hello")
         if (!token.isNullOrEmpty()) o.put("token", token)
         o.put("deviceName", deviceName)
         if (!deviceId.isNullOrEmpty()) o.put("deviceId", deviceId)
         if (!deviceToken.isNullOrEmpty()) o.put("deviceToken", deviceToken)
         if (!model.isNullOrEmpty()) o.put("model", model)
+        if (!osVersion.isNullOrEmpty()) o.put("osVersion", osVersion)
         return o.toString().toByteArray()
     }
 

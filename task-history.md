@@ -224,3 +224,11 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       移除 TextureView 背景调用，黑底改由 VideoPane 容器（FrameLayout）提供。真机无线调试
       验证：进入投屏页不再崩溃（logcat -b crash 无 FATAL、ScreenActivity 正常置顶、H.264
       捕获正常启动），设备直连重连亦正常。
+- [x] T71 手机日志补报（用户需求「下次启动先把上次之后的新日志补齐，把日志报全」）：
+      AppLog write-through 落盘 filesDir/logs/app.log（崩溃/被杀不丢）+ SharedPreferences
+      上报游标（已上报字节偏移），takePending 改从文件游标处取批（FIFO 先补旧账），
+      跨启动生效；崩溃栈经既有 ClientApp 崩溃钩子 AppLog.e 进文件随之补报；软轮转
+      2MB（追平才轮转）硬轮转 8MB；单批 8KB→64KB 提升补报吞吐。Mac 端 upload-log
+      落盘逻辑不变。设计文档 docs/system/subsystems/android-client/details/debug-logging.md
+      （权威）。真机验证：两次连接各上报一批（271B/186B），第二批含两次连接之间的
+      「连接断开」新日志，补报语义闭环。

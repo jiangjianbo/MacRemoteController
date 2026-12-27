@@ -30,6 +30,9 @@ class ClientApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // T71：日志文件持久化最先初始化——其后所有日志（含崩溃钩子的栈）都进上报文件，
+        // 下次启动连接后按游标补报
+        AppLog.init(this)
         settings = AppSettings(getSharedPreferences("macscreen", Context.MODE_PRIVATE))
         // T52 适配器选型：启动时获得手机操作系统名称/ROM 版本等画像，据此选适配器
         romProfile = DeviceProfileProbe.profile()

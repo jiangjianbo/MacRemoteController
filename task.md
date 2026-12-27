@@ -280,9 +280,3 @@
 - [ ] T69 全量验证与收尾：:core:test / swift test / iOS CoreLogic 回归全绿；build.sh 全量构建；
       e2e.sh 断言全过；Android 模拟器亮暗 × 中英矩阵 + 左滑删除/即时设置验证（模拟器可用时）；
       iOS 模拟器亮暗双模式目视；dist APK+sidecar 同步；操作日志/task 打勾移历史。
-- [~] T71 手机日志补报（用户需求「下次启动先把上次之后的新日志补齐，把日志报全」）：
-      AppLog write-through 落盘 filesDir/logs/app.log（崩溃/被杀不丢）+ SharedPreferences
-      上报游标（已上报字节偏移），takePending 改从文件游标处取批（FIFO 先补旧账），
-      跨启动生效；崩溃栈经既有 ClientApp 崩溃钩子 AppLog.e 进文件随之补报；软轮转
-      2MB（追平才轮转）硬轮转 8MB；单批 8KB→64KB 提升补报吞吐。Mac 端 upload-log
-      落盘逻辑不变。设计文档 docs/system/subsystems/android-client/details/debug-logging.md。

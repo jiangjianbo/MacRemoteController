@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.16-t65"   // T65 长语音：流式识别（应用喂音无 5 秒硬限）+ 超长结果自动切多行编辑；设置→应用 可核对
+        versionCode = 21
+        versionName = "1.18-t71"   // T70 配对进投屏页闪退修复（TextureView 不支持背景）+ T71 日志持久化补报；树上含并行 T67/T68 UI 改造中间态，其提交时 bump 22；设置→应用 可核对
     }
 
     compileOptions {
@@ -33,6 +33,13 @@ configurations.all {
 
 dependencies {
     implementation(project(":core"))
+
+    // Material 3 界面组件（T66，经用户批准入白名单）：MaterialToolbar/RecyclerView/
+    // Snackbar/BottomSheet/MaterialSwitch/ExposedDropdownMenu 等。
+    // 1.13：materialButtonTonalStyle 等 tonal/elevated 按钮 attr 自 1.13 才提供；
+    // aar-metadata minCompileSdk=1 无 compileSdk 门槛，compileSdk 35 满足。
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.13.0")
 
     // 平台标准扫码：CameraX + ML Kit Barcode
     val camerax = "1.3.4"

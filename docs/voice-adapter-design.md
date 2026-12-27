@@ -1,0 +1,193 @@
+# 设计文档：本地语音识别适配器模式（T52，小米真机适配）
+
+> 状态：已实施（versionCode 8 / 1.5-t52）
+> 范围：Android 端 `android/MacScreenClient`（core 纯逻辑 + app 实现）；Mac 端、iOS 端不涉及。
+
+## 1. 背景与问题
+
+App 的「本地识别」语音引擎走 Android 标准 `SpeechRecognizer`。该 API 的实际能力由
+系统当前注册的语音识别服务（RecognitionService）决定，而国产 ROM 与 Google 体系差异很大：
+
+- **小米/红米（MIUI / HyperOS）**：默认识别服务是自研 `com.xiaomi.mibrain.speech`
+  （MiBrain ASR），不是 Google。真机实测有如下行为差异：
+  1. `SpeechRecognizer.isRecognitionAvailable()` 经常误报 `false`——判定逻辑依赖
+     Google 语音组件存在与否，MiBrain 明明可用却被判「不可用」，现有代码据此直接放弃；
+  2. 系统设置 `Settings.Secure voice_recognition_service` 里登记着 MiBrain 的组件名
+     （通常形如 `com.xiaomi.mibrain.speech/.asr.AsrService`），可以绕开可用性判定
+     直接按组件绑定创建 recognizer；
+  3. `onPartialResults` 往往不回调，中间结果不可依赖，必须「说完整段停麦后才拿最终文本」；
+  4. MiBrain 离线包支持不完整，`EXTRA_PREFER_OFFLINE=true` 在无网时可能直接
+     `ERROR_NETWORK`，小米上不应携带该参数；
+  5. `ERROR_CLIENT` 常见原因是组件没绑对（或首次使用需在小爱同学里同意语音服务协议）。
+- **targetSdk ≥ 30 的包可见性过滤**：不声明 `<queries>` 时 `queryIntentServices`
+  发现不了 MiBrain 等 RecognitionService 提供者，环境诊断（VoiceDiagnoser）会误报
+  「本机没有任何识别服务」。
+- **其余设备（带 Google 语音组件的机型）**：现有「跟随系统语言 + 优先离线 +
+  严格诊断门禁」路径工作良好，不应被小米的特殊化逻辑影响。
+
+结论：本地识别不能是一条单一实现，需要**按 ROM 选适配器**。
+
+## 2. 目标
+
+1. **App 启动时**采集手机操作系统名称、版本等画像信息，一次性选定本地语音适配器；
+2. 适配器模式隔离 ROM 差异：新增一种 ROM 只加一个适配器类 + 一条选择规则；
+3. 小米适配器完整吸收上述真机行为差异（兜底绑定、zh-CN、离线参数、partial 依赖）；
+4. 纯判定逻辑放 `core` 模块（无 `android.*` 依赖），JVM 单测覆盖；
+5. 画像顺带升级握手 `hello.osVersion`：由「Android 15」升级为
+   「Android 15 · HyperOS 2.0.1.0」，Mac 端设备目录直接显示 ROM 名与版本（协议不变，
+   该字段本就是自由文本，T51 已支持）。
+
+## 3. 架构
+
+```
+ClientApp.onCreate（启动，一次）
+   │
+   ├─ DeviceProfileProbe.profile()          ← app：真实取数
+   │     Build.MANUFACTURER/BRAND/MODEL/VERSION.*（公开 API）
+   │     + SystemProperties 反射读 ROM 版本属性（隐藏 API，失败优雅降级）
+   │     ▼
+   ├─ RomDetector.detect(...)               ← core 纯函数：属性表 → RomProfile
+   │     romName/romVersion：ro.mi.os.version.name → "HyperOS"（优先），
+   │                          ro.miui.ui.version.name → "MIUI"
+   │     isXiaomi：厂商/品牌 ∈ {xiaomi, redmi, poco} 或检出小米 ROM 属性
+   │     ▼
+   └─ VoiceAdapterSelector.select(profile)  ← core 纯函数：画像 → 适配器种类
+         isXiaomi → XIAOMI，其余 → GENERIC
+         （结果与画像存 ClientApp，全程复用；Log.i 留痕）
+
+ScreenActivity.startVoice（local 引擎，按需）
+   │
+   └─ VoiceRecognizerFactory.create(activity, kind)
+         XIAOMI → XiaomiVoiceRecognizer   （跳过严格诊断门禁，自带兜底）
+         GENERIC → SystemVoiceRecognizer  （沿用原严格诊断门禁）
+```
+
+分层约定：
+
+| 层 | 内容 | 可测性 |
+|---|---|---|
+| `core`（纯 JVM） | `VoiceRecognizer` 接口、`RomProfile`、`RomDetector`、`VoiceAdapterKind`、`VoiceAdapterSelector` | `gradle :core:test` 全覆盖 |
+| `app` | 取数（`DeviceProfileProbe`）、三个适配器类、工厂、Activity 接线 | assembleDebug + 真机验证 |
+
+core 只见「属性表 → 画像 → 适配器种类」的纯映射；Android API 的脏活
+（SystemProperties 反射、SpeechRecognizer 创建）全部留在 app。
+
+## 4. 适配器接口与实现
+
+### 4.1 接口（core）
+
+```kotlin
+interface VoiceRecognizer {
+    /** 开始聆听；识别结束（成功/失败/取消）回调 onResult，空串=无文本。 */
+    fun start(onResult: (String) -> Unit)
+    fun stop()      // 停麦等待最终结果
+    fun destroy()   // 释放底层资源
+}
+```
+
+### 4.2 基类骨架（app：`SpeechRecognizerAdapter`）
+
+封装 SpeechRecognizer 的创建/监听/回调样板（原 `LocalVoiceRecognizer` 逻辑），子类只
+定制四个差异点：
+
+| 钩子 | SystemVoiceRecognizer（通用） | XiaomiVoiceRecognizer（小米） |
+|---|---|---|
+| `preflight()` | 严格：`isRecognitionAvailable=false` 即中止并提示 | 放宽：恒放行（该判定在小米上不可信），失败由错误回调兜底 |
+| `createRecognizer()` | `createSpeechRecognizer(context)` | 先读 `voice_recognition_service` 按组件名绑定直连 MiBrain；无登记/绑定异常回退默认创建 |
+| `languageTag()` | 跟随系统语言（BCP47） | 固定 `zh-CN`（目标场景中文为主，MiBrain 对 zh-CN 支持最好） |
+| `preferOffline()` | `true`（有离线包的设备免流量） | `false`（MiBrain 离线不稳，无网可能直接报网络错误） |
+
+统一行为（基类固化）：`EXTRA_LANGUAGE_MODEL=FREE_FORM`、`EXTRA_MAX_RESULTS=1`、
+`onResults` 取 `RESULTS_RECOGNITION` 首项回调、`onError` 统一映射为本地化文案
+（logcat 留痕错误码：`ERROR_AUDIO`=权限/占用、`NO_MATCH`=没听清、`CLIENT`=组件没绑对）、
+`onPartialResults` 不依赖（UI 已有「聆听中…」占位覆盖层）。
+
+### 4.3 小米适配器的创建兜底（核心差异）
+
+```
+createRecognizer():
+  flat = Settings.Secure.getString(resolver, "voice_recognition_service")
+  if flat 非空 && ComponentName.unflattenFromString(flat) != null:
+      try return createSpeechRecognizer(context, cn)   // 直接绑 MiBrain，绕开误判
+      catch → 记日志，走默认创建
+  return createSpeechRecognizer(context)                // 兜底（可能收到 ERROR_CLIENT）
+```
+
+`"voice_recognition_service"` 是 framework 隐藏常量，按字面量传递
+（与既有 `VoiceDiagnoser` 同款做法）。
+
+### 4.4 门禁策略（ScreenActivity）
+
+- `GENERIC`：沿用现有 `VoiceDiagnoser.diagnose()` 严格门禁——无服务/未设默认/组件被禁用
+  都在开始前拦截并给出针对性指导。
+- `XIAOMI`：跳过诊断门禁。理由：诊断的「可用」判定与 `isRecognitionAvailable` 同源，
+  在小米上同样误报，会拦住本可直连 MiBrain 的设备；小米适配器自身有创建兜底 + 错误
+  提示链路，不会静默无反应。
+
+## 5. Manifest 与包可见性
+
+targetSdk ≥ 30 必须声明（否则发现不了 MiBrain 等 RecognitionService 提供者，
+诊断与组件绑定都会失效）：
+
+```xml
+<queries>
+    <intent>
+        <action android:name="android.speech.RecognitionService" />
+    </intent>
+</queries>
+```
+
+`RECORD_AUDIO` 危险权限原有运行时申请流程不变（开始语音前检查 + requestPermissions）；
+系统识别服务的录音由系统侧转发，无需额外授权。
+
+## 6. 握手集成
+
+`ScreenActivity.connect()` 的 `osVersion` 由
+`"Android " + Build.VERSION.RELEASE` 改为 `app.romProfile.osDisplay()`：
+
+- 有 ROM 信息：`Android 15 · HyperOS 2.0.1.0`
+- 无 ROM 信息：`Android 15`（与现状一致）
+
+Mac 端零改动（字段为自由文本，登记进设备目录/菜单栏展示）。
+
+## 7. 设置页
+
+「语音引擎」区块顶部展示一行灰字：实际生效的适配器与系统画像，
+如「本地语音适配器：小米专用（Xiaomi 23127PN0CC · Android 15 · HyperOS 2.0.1.0）」，
+让用户/排障时能确认当前走的是哪条路径。既有环境诊断展示保留。
+
+## 8. 测试策略
+
+| 项 | 方式 |
+|---|---|
+| RomDetector 检测规则（HyperOS/MIUI/双属性并存/空白属性/非小米） | `gradle :core:test` |
+| isXiaomi 判定（Xiaomi/redmi/POCO 品牌、无品牌有 ROM 属性、都无） | 同上 |
+| VoiceAdapterSelector 映射 + osDisplay/summary 文案 | 同上 |
+| app 编译接线 | `gradle :app:assembleDebug` |
+| 小米真机（无法自动化，见 §9） | 人工 |
+
+## 9. 人工验证清单（小米真机）
+
+1. 真机小米/红米（勿用模拟器），首次使用授予麦克风权限；
+2. 启动 App 后 `adb logcat -s ClientApp` 应出现
+   `ROM 画像：Xiaomi <机型> · Android <x> · HyperOS <v> (API <n>)，本地语音适配器：小米专用`；
+3. `adb shell settings get secure voice_recognition_service` 应输出
+   `com.xiaomi.mibrain.speech/...`（空则 MiBrain 未启用，需在小爱同学里同意语音协议）；
+4. `adb shell pm query-intents --action android.speech.action.RECOGNIZE_SPEECH`
+   查看本机注册的识别服务；
+5. 投屏页点 🎤 说话 → 松开，应出中文文本进 Mac 焦点输入框；UI 全程显示「聆听中…」
+   （MiBrain 不吐中间结果，属预期）；
+6. `adb logcat -s VoiceRecognizer` 看错误码：`ERROR_AUDIO`=权限/占用、
+   `ERROR_NO_MATCH`=没听清、`ERROR_CLIENT`=组件没绑对/未同意协议；
+7. 断网重试：MiBrain 离线支持不稳，失败报网络类错误属预期（可切云端转写兜底）；
+8. 非小米设备回归：适配器应显示「标准通用」，行为与改造前一致（跟随系统语言、优先离线、
+   严格诊断门禁）。
+
+## 10. 不做的事（边界）
+
+- 不做「边说边出字」：MiBrain partial 不回调，需要流式中间结果应换云端方案或自做
+  VAD 分段，不在本次范围；
+- 不引第三方 ASR SDK（Vosk/Sherpa-ONNX 等）：AGENTS.md 禁第三方 Swift 依赖、Android
+  仅平台标准库，且长录音/方言场景未出现；
+- 不做长语音连续听写：SpeechRecognizer 定位短句听写，连续场景由用户分段触发；
+- Mac/iOS 端不改动（iOS 端语音走 SFSpeechRecognizer，体系不同，适配器思路可复用）。

@@ -78,6 +78,7 @@
     <string name="err_server">厂商语音服务端出错（走的是厂商云端）</string>
     <string name="err_lang_unsupported">该机型语音服务不支持中文（Google 服务需先下载中文离线包）</string>
     <string name="err_generic_fmt">识别错误 code=%1$d</string>
+    <string name="voice_adapter_fmt">本地语音适配器：%1$s（%2$s）——启动时按手机系统画像自动选定</string>
     <string name="local_unavailable_title">手机本地识别不可用</string>
     <string name="action_ok">知道了</string>
     <string name="action_use_cloud">改用云端</string>

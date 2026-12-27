@@ -78,6 +78,7 @@
     <string name="err_server">Vendor speech server error (vendor cloud)</string>
     <string name="err_lang_unsupported">Device speech service doesn\'t support Chinese (download the offline pack for Google services)</string>
     <string name="err_generic_fmt">Recognition error code=%1$d</string>
+    <string name="voice_adapter_fmt">Local voice adapter: %1$s (%2$s) — chosen at startup from the device profile</string>
     <string name="local_unavailable_title">On-device recognition unavailable</string>
     <string name="action_ok">OK</string>
     <string name="action_use_cloud">Use cloud instead</string>

@@ -64,6 +64,10 @@ class SettingsActivity : Activity() {
         engineGroup.addView(localRadio)
         engineGroup.addView(cloudRadio)
         root.addView(engineGroup)
+        // T52：本地适配器按 ROM 画像在启动时选定，展示实际生效的适配器与系统画像
+        root.addView(label(getString(R.string.voice_adapter_fmt,
+            app.voiceAdapterKind.label(), app.romProfile.summary()))
+            .apply { textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(dp(24), dp(2), 0, dp(4)) })
         // 动态诊断：本机识别服务能力发现（有无服务/默认服务/启用状态），替代静态提示
         val env = VoiceDiagnoser.diagnose(this)
         root.addView(label("${env.summary}\n${env.guidance}")

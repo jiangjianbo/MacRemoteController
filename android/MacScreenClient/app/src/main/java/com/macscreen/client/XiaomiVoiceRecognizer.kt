@@ -1,0 +1,58 @@
+package com.macscreen.client
+
+import android.app.Activity
+import android.content.ComponentName
+import android.provider.Settings
+import android.speech.SpeechRecognizer
+import android.util.Log
+
+/**
+ * 小米语音适配器（T52）：MIUI/HyperOS 默认识别服务是自研 MiBrain
+ * （com.xiaomi.mibrain.speech），不是 Google，标准路径在其上不可靠。与通用适配器的
+ * 差异（小米真机实测，详见 docs/voice-adapter-design.md）：
+ *  1. isRecognitionAvailable 依赖 Google 语音组件判定，MiBrain 可用时也常误报
+ *     false——预检恒放行，不据此放弃；
+ *  2. 兜底：读系统设置 voice_recognition_service 拿到默认识别服务组件名，按组件
+ *     直接绑定创建，绕开可用性误判直连 MiBrain；
+ *  3. 语言固定 zh-CN（目标场景中文为主，MiBrain 对 zh-CN 支持最好）；
+ *  4. 不带 EXTRA_PREFER_OFFLINE——MiBrain 离线包支持不完整，无网可能直接报网络错误；
+ *  5. onPartialResults 往往不回调，不依赖中间结果（UI「聆听中…」占位即可）。
+ */
+class XiaomiVoiceRecognizer(activity: Activity) : SpeechRecognizerAdapter(activity) {
+
+    /** 小米上可用性判定不可信：恒放行，失败由 onError/创建兜底提示，不会静默无反应。 */
+    override fun preflight(): Boolean = true
+
+    override fun createRecognizer(): SpeechRecognizer? {
+        // 系统登记了默认识别服务时按组件名直接绑定（绕开 isRecognitionAvailable 误判）
+        val flat = runCatching {
+            Settings.Secure.getString(activity.contentResolver, VOICE_RECOGNITION_SERVICE_KEY)
+        }.getOrNull()
+        if (!flat.isNullOrBlank()) {
+            val cn = ComponentName.unflattenFromString(flat)
+            if (cn != null) {
+                try {
+                    return SpeechRecognizer.createSpeechRecognizer(activity, cn)
+                } catch (e: Exception) {
+                    Log.w(TAG, "按组件绑定识别服务失败（$flat）：${e.message}，回退默认创建")
+                }
+            }
+        }
+        return try {
+            SpeechRecognizer.createSpeechRecognizer(activity)
+        } catch (e: Exception) {
+            // 兜底创建仍失败：提示不静默无反应
+            toast(R.string.recognizer_create_fail_fmt, e.message)
+            null
+        }
+    }
+
+    override fun languageTag(): String = "zh-CN"
+
+    override fun preferOffline(): Boolean = false
+
+    companion object {
+        /** Settings.Secure 键（framework 隐藏常量，按字面量传递）。 */
+        private const val VOICE_RECOGNITION_SERVICE_KEY = "voice_recognition_service"
+    }
+}

@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.4-t51"   // T51 握手上报机型与系统版本；设置→应用 可核对
+        versionCode = 8
+        versionName = "1.5-t52"   // T52 本地语音适配器模式（小米真机适配）；设置→应用 可核对
     }
 
     compileOptions {

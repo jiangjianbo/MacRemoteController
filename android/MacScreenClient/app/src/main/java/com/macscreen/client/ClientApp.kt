@@ -3,9 +3,13 @@ package com.macscreen.client
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import com.macscreen.core.MacConnection
 import com.macscreen.core.SavedMac
 import com.macscreen.core.voice.CloudTranscriberConfig
+import com.macscreen.core.voice.RomProfile
+import com.macscreen.core.voice.VoiceAdapterKind
+import com.macscreen.core.voice.VoiceAdapterSelector
 
 /** 全局状态：连接单例 + 设置。 */
 class ClientApp : Application() {
@@ -16,9 +20,21 @@ class ClientApp : Application() {
     /** 当前连接（Activity 之间共享）。 */
     var connection: MacConnection? = null
 
+    /** ROM 画像（T52）：启动时采集一次，语音适配器选择与握手上报 osVersion 共用。 */
+    lateinit var romProfile: RomProfile
+        private set
+
+    /** 本地语音适配器种类：按 ROM 画像在启动时选定，一次选定全程复用。 */
+    lateinit var voiceAdapterKind: VoiceAdapterKind
+        private set
+
     override fun onCreate() {
         super.onCreate()
         settings = AppSettings(getSharedPreferences("macscreen", Context.MODE_PRIVATE))
+        // T52 适配器选型：启动时获得手机操作系统名称/ROM 版本等画像，据此选适配器
+        romProfile = DeviceProfileProbe.profile()
+        voiceAdapterKind = VoiceAdapterSelector.select(romProfile)
+        Log.i("ClientApp", "ROM 画像：${romProfile.summary()}，本地语音适配器：${voiceAdapterKind.label()}")
         installCrashLogger()
     }
 

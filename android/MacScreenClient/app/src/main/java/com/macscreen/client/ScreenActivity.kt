@@ -37,6 +37,8 @@ import com.macscreen.core.ServerResponse
 import com.macscreen.core.SocketTransport
 import com.macscreen.core.TwoFingerTracker
 import com.macscreen.core.voice.CloudTranscriber
+import com.macscreen.core.voice.VoiceAdapterKind
+import com.macscreen.core.voice.VoiceRecognizer
 import com.macscreen.core.voice.WavEncoder
 
 /**
@@ -92,7 +94,7 @@ class ScreenActivity : Activity() {
     private var recorder: AudioRecord? = null
     @Volatile private var recording = false
     private var recordThread: Thread? = null
-    private var localRecognizer: LocalVoiceRecognizer? = null
+    private var voiceRecognizer: VoiceRecognizer? = null
     private var pendingVoiceStart = false
     private var voiceStartedAt = 0L
 
@@ -591,7 +593,7 @@ class ScreenActivity : Activity() {
                     deviceId = app.settings.deviceId,
                     deviceToken = saved?.deviceToken,
                     model = android.os.Build.MODEL,
-                    osVersion = "Android " + android.os.Build.VERSION.RELEASE,
+                    osVersion = app.romProfile.osDisplay(),
                     pairKey = app.settings.pairKey.ifEmpty { null })
                 // 配对成功后持久化专用令牌与电脑记录（下次免扫码）。
                 // 老 Mac 端 ack 无 deviceToken：保留已有记录的令牌，仅刷新时间。
@@ -959,16 +961,20 @@ class ScreenActivity : Activity() {
             return false
         }
         if (app.settings.voiceEngine == "local") {
-            // 环境诊断：无识别服务/未设默认/组件被禁用都会在此拦截并给出针对性指导
-            val env = VoiceDiagnoser.diagnose(this)
-            if (!env.usable) {
-                showVoiceGuideDialog(env)
-                return false
+            // T52：小米适配器自带兜底（isRecognitionAvailable 在小米上不可信，可按组件
+            // 直连 MiBrain），严格环境诊断会把它误拦，故仅通用适配器走诊断门禁
+            if (app.voiceAdapterKind != VoiceAdapterKind.XIAOMI) {
+                // 环境诊断：无识别服务/未设默认/组件被禁用都会在此拦截并给出针对性指导
+                val env = VoiceDiagnoser.diagnose(this)
+                if (!env.usable) {
+                    showVoiceGuideDialog(env)
+                    return false
+                }
             }
             syncVoiceButtons()
-            localRecognizer?.destroy()
-            val recognizer = LocalVoiceRecognizer(this, app.settings)
-            localRecognizer = recognizer
+            voiceRecognizer?.destroy()
+            val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind)
+            voiceRecognizer = recognizer
             recognizer.start { text -> onVoiceResult(text) }
             recording = true
             voiceStartedAt = SystemClock.elapsedRealtime()
@@ -1041,13 +1047,13 @@ class ScreenActivity : Activity() {
         // 误触保护：开始后极快结束录不到有效内容
         if (heldMs < 400) toastMsg(getString(R.string.voice_too_short))
         if (app.settings.voiceEngine == "local") {
-            localRecognizer?.stop()
+            voiceRecognizer?.stop()
             // 厂商 ROM 兜底：8 秒内没有结果/错误回调就销毁 recognizer 并提示，
             // 避免状态卡死导致话筒"按了没反应"
             cancelVoiceFailsafe()
             voiceTimeoutTask = Runnable {
-                localRecognizer?.destroy()
-                localRecognizer = null
+                voiceRecognizer?.destroy()
+                voiceRecognizer = null
                 toastMsg(getString(R.string.voice_no_result_fallback))
             }.also { handler.postDelayed(it, 8000) }
         }
@@ -1106,8 +1112,8 @@ class ScreenActivity : Activity() {
         syncVoiceButtons()
         setVoiceOverlay(false)
         cancelVoiceFailsafe()
-        localRecognizer?.destroy()
-        localRecognizer = null
+        voiceRecognizer?.destroy()
+        voiceRecognizer = null
         if (text.isBlank()) {
             toastMsg(getString(R.string.no_voice_result))
             return
@@ -1123,8 +1129,8 @@ class ScreenActivity : Activity() {
         super.onDestroy()
         recording = false
         handler.removeCallbacks(pingTask)
-        localRecognizer?.destroy()
-        localRecognizer = null
+        voiceRecognizer?.destroy()
+        voiceRecognizer = null
         sendExecutor.shutdownNow()
         try { app.connection?.close() } catch (_: Exception) {}
         app.connection = null

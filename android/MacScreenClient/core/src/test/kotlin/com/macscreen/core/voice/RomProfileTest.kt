@@ -101,4 +101,23 @@ class RomProfileTest {
             mapOf("ro.mi.os.version.name" to "2.0.1.0"))
         assertEquals("Xiaomi 23127PN0CC · Android 15 · HyperOS 2.0.1.0 (API 35)", p.summary())
     }
+
+    @Test
+    fun marketNamePreferredOverInternalModel() {
+        // T54：红米 K80 场景——Build.MODEL 是内部代号，营销名经 marketname 属性注入；
+        // 厂商名即 "Redmi"，summary 与营销名去重（不出现「Redmi Redmi K80」）
+        val p = RomDetector.detect("Redmi", "Redmi", "24129RK7CC", "15", 35, mapOf(
+            "ro.mi.os.version.name" to "2.0.2.0",
+            "ro.product.marketname" to "Redmi K80"))
+        assertEquals("Redmi K80", p.displayModel)
+        assertEquals("Redmi K80 · Android 15 · HyperOS 2.0.2.0 (API 35)", p.summary())
+        assertTrue(p.isXiaomi)
+    }
+
+    @Test
+    fun marketNameFallbackToModel() {
+        val p = RomDetector.detect("Google", "google", "Pixel 8", "14", 34, mapOf(
+            "ro.product.marketname" to "  "))
+        assertEquals("Pixel 8", p.displayModel)
+    }
 }

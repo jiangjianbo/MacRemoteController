@@ -8,17 +8,22 @@ package com.macscreen.core.voice
 data class RomProfile(
     val manufacturer: String,   // Build.MANUFACTURER，如 "Xiaomi"
     val brand: String,          // Build.BRAND，如 "Xiaomi"/"redmi"/"POCO"
-    val model: String,          // Build.MODEL，如 "23127PN0CC"
+    val model: String,          // Build.MODEL，如 "24129RK7CC"（内部代号）
     val androidRelease: String, // Build.VERSION.RELEASE，如 "15"
     val sdkInt: Int,            // Build.VERSION.SDK_INT，如 35
     val romName: String?,       // 定制 ROM 名："HyperOS"/"MIUI"，未识别出为 null
     val romVersion: String?,    // ROM 版本号，如 "2.0.1.0.WCOCNXM"/"V14.0.4"
+    val marketName: String? = null, // 厂商营销名（ro.product.marketname，如 "K80"）；T54
 ) {
     /** 是否小米系：小米/红米/POCO 品牌（不分大小写）或检出小米 ROM 属性。 */
     val isXiaomi: Boolean =
         manufacturer.lowercase() in XIAOMI_BRANDS ||
             brand.lowercase() in XIAOMI_BRANDS ||
             romName != null
+
+    /** 展示用机型名：营销名优先（红米 K80），无则退回内部代号（24129RK7CC）。 */
+    val displayModel: String
+        get() = marketName?.takeIf { it.isNotBlank() } ?: model
 
     /** 系统一行描述（握手 osVersion 来源）：定制 ROM 优先展示，无则只报 Android 版本。 */
     fun osDisplay(): String =
@@ -29,8 +34,15 @@ data class RomProfile(
             "Android $androidRelease"
         }
 
-    /** 诊断/日志用完整画像：机型 · 系统 (API 级别)。 */
-    fun summary(): String = "$manufacturer $model · ${osDisplay()} (API $sdkInt)"
+    /** 诊断/日志用完整画像：机型 · 系统 (API 级别)；机型已含厂商名时不重复前缀。 */
+    fun summary(): String {
+        val model = if (displayModel.startsWith(manufacturer, ignoreCase = true)) {
+            displayModel
+        } else {
+            "$manufacturer $displayModel"
+        }
+        return "$model · ${osDisplay()} (API $sdkInt)"
+    }
 
     companion object {
         /** 小米系品牌集合（含子品牌红米/POCO，判定统一转小写比较）。 */
@@ -46,10 +58,12 @@ data class RomProfile(
  * MIUI 键常有残留值，二者并存时以 ro.mi.os.* 为准）：
  *  - ro.mi.os.version.name     HyperOS 版本，如 "2.0.1.0.WCOCNXM"
  *  - ro.miui.ui.version.name   MIUI 版本，如 "V14.0.4"
+ *  - ro.product.marketname     厂商营销机型名（T54），如 "Redmi K80"/"K80"
  */
 object RomDetector {
     const val PROP_HYPEROS_VERSION = "ro.mi.os.version.name"
     const val PROP_MIUI_VERSION = "ro.miui.ui.version.name"
+    const val PROP_MARKET_NAME = "ro.product.marketname"
 
     fun detect(
         manufacturer: String?, brand: String?, model: String?,
@@ -71,6 +85,7 @@ object RomDetector {
             sdkInt = sdkInt,
             romName = romName,
             romVersion = romVersion,
+            marketName = systemProps[PROP_MARKET_NAME]?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 }

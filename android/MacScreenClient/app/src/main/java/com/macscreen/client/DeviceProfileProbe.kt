@@ -21,6 +21,7 @@ object DeviceProfileProbe {
         systemProps = systemProps(
             RomDetector.PROP_HYPEROS_VERSION,
             RomDetector.PROP_MIUI_VERSION,
+            RomDetector.PROP_MARKET_NAME,
         ),
     )
 

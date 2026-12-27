@@ -165,7 +165,7 @@ final class SessionTests: XCTestCase {
     func testRuntimeWiringFullCycleNoDeadlock() throws {
         // 捕获 → 注册表两条回调（生产接线），与 setUp 里的注册表 → 捕获合成完整环
         capture.onStateChange = { [weak registry] event in registry?.broadcastEvent(event) }
-        capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg) }
+        capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg, h264: false) }
         defer {
             capture.onStateChange = nil
             capture.onFrame = nil
@@ -245,7 +245,7 @@ final class SessionTests: XCTestCase {
         conn.clearSent()
 
         // 启动 mock 捕获并广播
-        capture.onFrame = { [weak self] jpeg in self?.registry.broadcastVideo(jpeg) }
+        capture.onFrame = { [weak self] jpeg in self?.registry.broadcastVideo(jpeg, h264: false) }
         capture.startIfNeeded()
         XCTAssertTrue(capture.isRunning)
 
@@ -273,7 +273,7 @@ final class SessionTests: XCTestCase {
         conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": false])!.encoded())
         runOnSessionQueue(session) {}
         XCTAssertFalse(session.wantsVideo)
-        capture.onFrame = { [weak self] jpeg in self?.registry.broadcastVideo(jpeg) }
+        capture.onFrame = { [weak self] jpeg in self?.registry.broadcastVideo(jpeg, h264: false) }
         capture.startIfNeeded()
         runOnSessionQueue(session) {}
         XCTAssertEqual(conn.sentJpegFrames(), 0)
@@ -371,7 +371,7 @@ extension SessionTests {
     private func wireFullRuntime() {
         registry.onViewersChanged = { [weak capture] stats in capture?.setViewers(stats) }
         capture.onStateChange = { [weak registry] event in registry?.broadcastEvent(event) }
-        capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg) }
+        capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg, h264: false) }
     }
 
     private func helloAndSubscribe(_ conn: FakeConnection,
@@ -382,8 +382,8 @@ extension SessionTests {
         conn.simulateInbound(ProtocolFrame.json(sub)!.encoded())
     }
 
-    /// 场景2：连接后退后台（active=false）——降帧心跳必须持续外发喂看门狗，
-    /// 空闲超过原阈值也不得掉线（这是「回前台免重连」承诺的根基）。
+    /// 场景2：连接后退后台（active=false）——Mock 源仍按 idleFps 定时出帧喂看门狗，
+    /// 空闲超过原阈值也不得掉线（「回前台免重连」承诺的根基）。
     func testScenario2BackgroundHeartbeatKeepsSessionAlive() throws {
         wireFullRuntime()
         let (session, conn) = makeSession()
@@ -402,6 +402,50 @@ extension SessionTests {
         let frames = conn.sentJpegFrames()
         XCTAssertGreaterThanOrEqual(frames, 1, "后台期间应收到 1fps 心跳帧")
         capture.stop()
+        conn.close()
+    }
+
+    /// T64 控制帧心跳：事件驱动捕获下静止画面无视频帧，注册表对订阅会话周期广播
+    /// `heartbeat` 事件并刷新空闲看门狗——真实捕获 + 静止画面场景的保活根基。
+    /// 本测试关掉捕获（无任何视频帧），只靠心跳撑过 2× 看门狗阈值。
+    func testControlHeartbeatFeedsWatchdogWithoutVideoFrames() throws {
+        wireFullRuntime()
+        settings.captureEnabled = false        // 无帧环境：保活只能靠心跳
+        registry.startHeartbeat(interval: 0.2)
+        let (session, conn) = makeSession()
+        session.idleTimeout = 0.8              // 加速看门狗（生产默认 45s）
+        helloAndSubscribe(conn, extra: ["active": false])
+        runOnSessionQueue(session) {}
+
+        // 等待 > 2× 看门狗阈值：期间无入站、无视频帧，只有 heartbeat 外发
+        let exp = expectation(description: "等待 2.5s")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) { exp.fulfill() }
+        wait(for: [exp], timeout: 4)
+
+        XCTAssertFalse(session.isClosed, "heartbeat 控制帧应喂住看门狗，不掉线")
+        XCTAssertEqual(session.state, .active)
+        XCTAssertEqual(conn.sentJpegFrames(), 0, "该场景不应有任何视频帧")
+        let heartbeats = conn.sentEvents().filter { $0["op"] as? String == "heartbeat" }
+        XCTAssertGreaterThanOrEqual(heartbeats.count, 3, "应持续收到 heartbeat 事件")
+        conn.close()
+    }
+
+    /// T64 控制帧心跳只发给视频订阅会话：仅握手未订阅的会话不收心跳（减少空转）。
+    func testControlHeartbeatSkipsNonSubscribedSessions() throws {
+        wireFullRuntime()
+        settings.captureEnabled = false
+        registry.startHeartbeat(interval: 0.2)
+        let (session, conn) = makeSession()    // 只 hello，不 subscribe
+        sendHello(conn, ["op": "hello", "token": "goodtoken"])
+        runOnSessionQueue(session) {}
+        conn.clearSent()
+
+        let exp = expectation(description: "等待 1s")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.0) { exp.fulfill() }
+        wait(for: [exp], timeout: 3)
+
+        let heartbeats = conn.sentEvents().filter { $0["op"] as? String == "heartbeat" }
+        XCTAssertEqual(heartbeats.count, 0, "未订阅视频不应收到心跳")
         conn.close()
     }
 

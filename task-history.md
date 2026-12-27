@@ -111,3 +111,98 @@
       系统切 zh-CN 应用跟随、手动 Dark 在系统浅色下独立生效（含投屏页）、英文浅色
       投屏页真实连接 mock Agent（视频帧+浮动工具栏白字恒定+输入条随深色）；
       versionCode 17（1.14-t62），dist APK+sidecar 已同步。
+
+## T63 文档重构：按 docs/文档规范.md 建立自相似结构文档体系（2026-12-27）
+
+按 docs/文档规范.md（自相似结构文档体系组织规范）重构设计文档，设计树与交付序列（task.md/
+task-history/操作日志）严格分离，操作日志仅尾部追加不改既有内容。
+
+**新增设计文档（14 份）：**
+- docs/overview.md：项目设计入口——一句话定义、三端组成、文档导航、项目级约束（控制点）
+  的权威位置索引（AGENTS.md）、设计树与交付序列关系、推荐阅读路径；
+- docs/system/overview.md：系统概览（定位/职责/边界/组成/不做清单）；
+- docs/system/design.md：系统概要设计（整体结构图、连接生命周期骨架、六条核心数据流、
+  跨端对齐策略、部署形态、上级详细设计范围声明）；
+- docs/system/details/protocol-frame.md：帧协议与消息目录权威定义（帧格式、手机→Mac/Mac→
+  手机消息全集含字段语义、AES-256-GCM 信封、QR 格式、apk sidecar 版本兼容、演进约束）；
+- docs/system/details/security.md：安全边界（LANGuard 规则、令牌体系与设备信任双要素/8h TTL/
+  删除撤销、握手加密安全语义、威胁模型小结）；
+- docs/system/details/session-lifecycle.md：会话生命周期（状态机与 5s/45s/15s/背压 3 帧/
+  256KB/1MB 参数表、订阅降帧、熄屏重连语义、upload-log 规则、修改约束）；
+- docs/system/subsystems/mac-agent/{overview,design}.md：进程形态、MacScreenCore 组件结构
+  （Protocol/Net/Pairing/Capture/Services/Download/Settings/CommandRouter）、Mock 依赖注入、
+  数据流、持久化、测试验收；
+- docs/system/subsystems/mac-agent/details/file-share.md：文件分享 HTTP 服务规格（端口+1、
+  GET/HEAD /file、256KB 分块、RFC5987、LANGuard 共用、apk sidecar 分发链路）；
+- docs/system/subsystems/mac-agent/details/permissions-and-mock.md：TCC 权限归属规则
+  （终端 vs .app、ad-hoc 重签失效、完全重启生效）与 Mock 降级策略、人工验证步骤；
+- docs/system/subsystems/android-client/{overview,design}.md：core/app 分层、连接发现、
+  手势语义表、文本界面、语音四模式概要、多语言外观 T62、辅助链路、测试；
+- docs/system/subsystems/ios-client/{overview,design}.md：CoreLogic+app 同构分层、与 Android
+  行为对齐（跨平台向量）、iOS 特有 e2e 自动化、模拟器限制。
+
+**迁移：** docs/voice-adapter-design.md → docs/system/subsystems/android-client/details/
+voice-adapter.md（git mv，内容未改写；追加 §14 T62 增量「识别语言跟随界面语言」与迁移说明）。
+
+**README 收敛：** 组成表后新增设计文档入口说明（冲突以 docs 为准）；「协议摘要」由完整定义
+压缩为速记+权威文档链接；Android 快速开始语音长段落压缩（适配机制细节指向 voice-adapter
+详情）；两处旧路径引用更新；测试表数字刷新（Swift 141 / :core 109 / iOS 37，对齐 T62）。
+
+**AGENTS.md：** §1 增加 docs/ 设计文档体系说明（权威位置与「先改 docs 再动代码」约定）。
+
+**不设 decisions/ 与 shared/ 的理由（符合规范「禁止为模板建目录」）：** 项目级约束（内置能力
+优先、零第三方依赖、Mock 优先）的权威位置是 AGENTS.md（项目级规范，规范 §11 判定路径）；
+三端无共享代码，协议契约由系统级 details 定义，故无公共模块设计单元。
+
+**验证：** docs 内部相对链接与 README/AGENTS 链接脚本检查全部有效（文档规范.md 内两处为
+规范示例链接，非真实引用）；旧路径引用仅存于 task.md 迁移描述与迁移说明（符合预期）；
+文档树 16 个文件结构符合规范 13.1–13.4 验收标准。
+
+**T63 补充（同日，用户反馈）：** 新增 docs/system/details/interaction.md「两端交互设计」
+（系统级 details/，跨端交互契约的权威定义）——§1 交互角色（Mac=菜单栏交互面，手机=连接/
+投屏/设置三页面）、§2 配对与连接交互（扫码三入口、直连与 8h 过期恢复、设备信任管理、
+免扫码承诺）、§3 投屏手势→Mac 行为映射表（含缩放/平移/还原、letterbox、卡键防护）、
+§4 文字输入控件语义表（工具栏/多行切换/回车开关/光标插入/窗口列表）、§5 语音交互
+（四模式开始结束方式、倒计时引导、超时与空结果文案区分、两段式权限引导、环境诊断、
+测试按钮）、§6 文件分发交互（菜单栏分享窗口、扫码下载、版本更新胶囊）、§7 异常与降级
+提示（mock 透出、错误码本地化原则、失败给下一步动作）、§8 五条 UI 控制点（无障碍
+contentDescription、i18n 对齐、内容层恒定白字黑衬底、免扫码承诺、两端手势语义对齐）。
+docs/overview.md 导航树、system/design.md §6 范围声明、system/overview.md 导航三处同步；
+README 人工验证清单头部注明设计依据。链接检查通过。
+
+**T63 补充 2（同日，用户反馈）：** interaction.md 新增 §9「各端页面框架与线框图」（358 行）：
+9.1 三端页面框架与跳转总览（Mac 菜单栏+三窗口树、Android 四 Activity+投屏页模式切换与
+叠加层、iOS SwiftUI 视图树）；9.2 Mac 端线框——菜单栏动态项（状态行/暂停⇄继续投屏/
+开机启动互切）、配对二维码窗口 380×460、手机下载窗口 380×560（QR+选择任意文件+文件信息
+即时刷新）、配对设备窗口 620×380（设备表+信任/删除+删除确认文案）；9.3 Android 端线框
+——连接页（标题/发现/手动三表单/我的电脑行式列表/语音设置入口，含空态与 toast 拦截）、
+投屏页查看模式（VideoView letterbox+更新胶囊右上角+全屏退出按钮+七键浮动工具栏顺序
+⏎≡🎤▦⟳⛶✕+spacer+缩放态↺+单行输入条+仅竖屏状态行）、多行编辑模式（顶栏 ⏎👁🎤spacer
+➤高亮+全屏编辑框）、叠加层清单、扫码页、设置页全项顺序（权限警告行/四模式 RadioGroup
+互斥子表单/回车默认/日志上报开关/适配器与环境诊断信息行/测试按钮/外观区语言+深色下拉/
+保存）；9.4 iOS 端线框——ConnectView List 分区结构、ScreenViewer ZStack+底部工具栏
+（SF Symbols，🎤录音中变红）、MultilineEditor、SettingsView Form，并明确 iOS 与 Android
+的内容差异为有意设计（无本地模型/大模型模式、无日志上报、无语言外观手动切换、无适配器
+信息行）。全部线框按源码实测绘制：MainActivity/ScreenActivity/SettingsActivity 视图构建
+序列、main.swift 菜单与窗口尺寸、ConnectView/ScreenViewer/SettingsView SwiftUI 结构。
+线框定位为「内容与布局契约」，并写明与代码不一致时的处理规则；§1 增加指向 §9 的引导。
+
+## T64 视频管线降耗重构（2026-12-27）
+- [x] T64 视频管线降耗重构（目标：单手机连接时 Mac 端 CPU 静止≈0%、活动 1~3%）：
+      ①真实捕获改 CGDisplayStream 事件驱动（系统仅在画面变化时推 IOSurface，静止零轮询），
+      fps 语义变「速率上限」（FrameRateLimiter 时间倒退防御），删除轮询快照
+      CGSnapshotFrameSource 与帧去重闸门；②编码改 VideoToolbox 硬件 H.264（IOSurface
+      零拷贝入编码器，Baseline RealTime 无 B 帧，输出 AVCC→Annex-B，IDR/首帧内嵌
+      SPS/PPS，quality→码率映射 BitratePolicy（0.12bit/px/帧，夹 256k~20M），缩放由
+      捕获/编码器硬件完成，删除 CPU 缩放与 NSBitmapImageRep JPEG 编码）；协议新增
+      kind 0x03=H.264 访问单元（Mock 源仍产 JPEG 0x02 供 e2e/无权限降级，广播按
+      usingMock 选型）；③心跳语义迁移：静止画面不再有视频帧，SessionRegistry 对订阅
+      会话每 15s 广播 heartbeat 控制帧并刷新看门狗（替代 1fps 心跳 JPEG 帧；手机端
+      unknown op→Unknown 安全忽略，手机 pingTask 15s 保活不变）；④Android 端
+      MediaCodec 硬解（H264VideoDecoder：Surface 直渲零拷贝、低延迟、流内 SPS 拾取
+      无需 csd、解码异常等下一个带 SPS 的 AU 自动重建；VideoPane 统一 JPEG/H.264
+      双通道与共享视口缩放平移——JPEG 走 canvas 绘制、H.264 走 TextureView 矩阵，
+      接口与原 VideoView 一致）+ core 协议 0x03/H264Au Annex-B NAL 扫描与 JVM 单测；
+      ⑤PhoneSimulator 0x03 计数断言、iOS MacClient 消费 0x03 保持流同步。
+      测试：swift test 145 / :core:test 111 / iOS CoreLogic 37 全过；e2e 17 项断言全过
+      （新增「视频帧与编码类型计数一致」）；versionCode 18（1.15-t64），dist APK+sidecar 同步。

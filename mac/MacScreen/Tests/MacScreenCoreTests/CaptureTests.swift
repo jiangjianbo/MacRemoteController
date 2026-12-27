@@ -257,49 +257,150 @@ final class SubscriberGatingTests: XCTestCase {
         XCTAssertEqual(controller.currentInfo().maxWidth, 1280, "无提示回退设置值")
         controller.setViewers(stats(0))
     }
+}
 
-    /// 64×64 灰度签名：同画面一致，异画面不同（帧去重依据）。
-    func testThumbnailSignatureStableAndSensitive() {
-        func makeImage(_ white: CGFloat) -> CGImage {
-            let ctx = CGContext(data: nil, width: 200, height: 120, bitsPerComponent: 8,
-                                bytesPerRow: 0,
-                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            ctx.setFillColor(CGColor(gray: white, alpha: 1))
-            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 120))
-            return ctx.makeImage()!
+/// T64 H.264 管线：限速器、码率映射、Annex-B 转换（纯逻辑）+ VT 编码器本机冒烟。
+final class H264PipelineTests: XCTestCase {
+    /// 事件驱动限速器：fps 语义为「上限」，超最小间隔的帧被吞，静止后恢复放行。
+    func testFrameRateLimiterEnforcesInterval() {
+        var limiter = FrameRateLimiter()
+        // fps=10 → 最小间隔 0.1s
+        XCTAssertTrue(limiter.shouldPass(at: 1.000, minInterval: 0.1), "首帧放行")
+        XCTAssertFalse(limiter.shouldPass(at: 1.05, minInterval: 0.1), "间隔不足应吞帧")
+        XCTAssertFalse(limiter.shouldPass(at: 1.0999, minInterval: 0.1), "临界仍吞（浮点容差内）")
+        XCTAssertTrue(limiter.shouldPass(at: 1.100, minInterval: 0.1), "达到最小间隔应放行")
+        XCTAssertTrue(limiter.shouldPass(at: 5.0, minInterval: 0.1), "长时间静默后放行")
+    }
+
+    /// 乱序/退步时间戳防御：时间倒流（换显示器/睡眠唤醒）后重置基准放行而非永久吞帧。
+    func testFrameRateLimiterSurvivesTimeRegression() {
+        var limiter = FrameRateLimiter()
+        XCTAssertTrue(limiter.shouldPass(at: 100.0, minInterval: 0.1))
+        XCTAssertFalse(limiter.shouldPass(at: 100.05, minInterval: 0.1))
+        // 时间倒退 50s：检测到倒退立即重置基准并放行，恢复限速节奏
+        XCTAssertTrue(limiter.shouldPass(at: 50.0, minInterval: 0.1))
+        XCTAssertFalse(limiter.shouldPass(at: 50.05, minInterval: 0.1), "重置后仍按最小间隔限速")
+        XCTAssertTrue(limiter.shouldPass(at: 50.2, minInterval: 0.1))
+    }
+
+    /// quality(0.1~1.0) → 码率：与画质单调相关、夹在 [256k, 20M]。
+    func testBitratePolicyMapsQualityAndClamps() {
+        let lo = BitratePolicy.bitrate(width: 1280, height: 800, fps: 12, quality: 0.1)
+        let mid = BitratePolicy.bitrate(width: 1280, height: 800, fps: 12, quality: 0.6)
+        let hi = BitratePolicy.bitrate(width: 1280, height: 800, fps: 12, quality: 1.0)
+        XCTAssertTrue(lo < mid && mid < hi, "码率应随画质单调上升：\(lo) < \(mid) < \(hi)")
+        let tiny = BitratePolicy.bitrate(width: 320, height: 180, fps: 1, quality: 0.1)
+        XCTAssertEqual(tiny, BitratePolicy.minBitrate, "过小场景应夹到下限")
+        let huge = BitratePolicy.bitrate(width: 3840, height: 2160, fps: 60, quality: 1.0)
+        XCTAssertEqual(huge, BitratePolicy.maxBitrate, "过大场景应夹到上限")
+        // 基准锚点：1280×800@12fps q0.6 ≈ 0.88 Mbps（±20%）
+        let anchor = BitratePolicy.bitrate(width: 1280, height: 800, fps: 12, quality: 0.6)
+        XCTAssertEqual(Double(anchor), 884_736, accuracy: 884_736 * 0.2)
+    }
+
+    /// AVCC → Annex-B 转换：长度前缀换起始码、IDR 探测、坏数据拒绝。
+    func testH264AnnexBConvert() {
+        // 构造 AVCC：[len=3][0x65 ...]（IDR 切片） + [len=2][0x41 0x9A]（非 IDR）
+        let nal1: [UInt8] = [0x65, 0x88, 0x84]
+        let nal2: [UInt8] = [0x41, 0x9A]
+        var avcc = Data()
+        avcc.append(contentsOf: be32(3))
+        avcc.append(contentsOf: nal1)
+        avcc.append(contentsOf: be32(2))
+        avcc.append(contentsOf: nal2)
+
+        let result = H264AnnexB.convert(avcc: avcc)
+        XCTAssertNotNil(result)
+        XCTAssertEqual(result?.hasIDR, true, "应探测到 IDR 切片（NAL type 5）")
+        var expected = Data(H264AnnexB.startCode)
+        expected.append(avcc.subdata(in: 4..<7))
+        expected.append(contentsOf: H264AnnexB.startCode)
+        expected.append(avcc.subdata(in: 11..<13))
+        XCTAssertEqual(result?.annexB, expected)
+
+        // 非 IDR（NAL type 1）：AVCC [len=2][0x41 0x9A]
+        let nonIDR = Data([0x00, 0x00, 0x00, 0x02, 0x41, 0x9A])
+        XCTAssertEqual(H264AnnexB.convert(avcc: nonIDR)?.hasIDR, false)
+
+        // 坏数据：长度越界 → nil
+        XCTAssertNil(H264AnnexB.convert(avcc: Data([0x00, 0x00, 0x00, 0xFF, 0x65])))
+        XCTAssertNil(H264AnnexB.convert(avcc: Data([0x00, 0x00, 0x00])))
+        // 空载荷拒绝
+        XCTAssertNil(H264AnnexB.convert(avcc: Data([0x00, 0x00, 0x00, 0x00])))
+    }
+
+    /// SPS/PPS 前置拼接：起始码 + 参数集 + 原访问单元。
+    func testH264AnnexBPrefixesParameterSets() {
+        let sps = Data([0x67, 0x42, 0xC0])
+        let pps = Data([0x68, 0xCE])
+        let au = Data([0x00, 0x00, 0x00, 0x01, 0x65, 0x11])
+        let out = H264AnnexB.prefixingParameterSets(sps: sps, pps: pps, annexB: au)
+        XCTAssertEqual(Array(out.prefix(4)), H264AnnexB.startCode)
+        XCTAssertTrue(out.starts(with: Data(H264AnnexB.startCode) + sps))
+        XCTAssertTrue(out.range(of: Data(H264AnnexB.startCode) + pps) != nil)
+        XCTAssertTrue(out.suffix(au.count).elementsEqual(au), "原访问单元应保留在尾部")
+    }
+
+    /// VT 编码器本机冒烟（集成级，非 Mock）：真实 VideoToolbox 会话出 Annex-B 访问单元，
+    /// 首帧自动内嵌 SPS/PPS。初始化失败（无编码器的裸环境）跳过而非失败。
+    func testH264EncoderSmokeEmitsParameterSets() throws {
+        let encoder = try H264Encoder(width: 320, height: 240, fps: 30, bitrate: 500_000)
+        defer { encoder.finish() }
+        var units: [Data] = []
+        let lock = NSLock()
+        let got = expectation(description: "access-unit")
+        let fulfillOnce = FulfillOnce(got)
+        encoder.onAccessUnit = { au in
+            lock.lock(); units.append(au); lock.unlock()
+            fulfillOnce.call()
         }
-        let a1 = CGSnapshotFrameSource.thumbnailSignature(of: makeImage(1.0))
-        let a2 = CGSnapshotFrameSource.thumbnailSignature(of: makeImage(1.0))
-        let b = CGSnapshotFrameSource.thumbnailSignature(of: makeImage(0.0))
-        XCTAssertNotNil(a1)
-        XCTAssertEqual(a1, a2, "同画面签名应一致")
-        XCTAssertNotEqual(a1, b, "不同画面签名应不同")
-        XCTAssertEqual(a1?.count, 64 * 64)
+        // 编码 12 帧纯色画面（画面前后变化，逼出 IDR 与非 IDR）
+        for i in 0..<12 {
+            var pb: CVPixelBuffer?
+            let attrs: CFDictionary = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary] as CFDictionary
+            XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault, 320, 240,
+                                               kCVPixelFormatType_32BGRA, attrs, &pb), kCVReturnSuccess)
+            let buffer = pb!
+            CVPixelBufferLockBaseAddress(buffer, [])
+            if let base = CVPixelBufferGetBaseAddress(buffer) {
+                let fill: UInt8 = i % 2 == 0 ? 0x30 : 0xC0
+                memset(base, Int32(fill), CVPixelBufferGetDataSize(buffer))
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            _ = encoder.encode(buffer, ptsSeconds: Double(i) / 30.0)
+        }
+        wait(for: [got], timeout: 10)
+        // 等 VT 出完全部帧（异步），再断言
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            lock.lock(); let n = units.count; lock.unlock()
+            if n >= 2 { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        lock.lock(); let count = units.count; lock.unlock()
+        XCTAssertGreaterThanOrEqual(count, 1, "应至少产出 1 个 Annex-B 访问单元")
+        // 首个访问单元应以起始码开头且含 SPS（NAL type 7）
+        let first = units[0]
+        XCTAssertEqual(Array(first.prefix(4)), [0x00, 0x00, 0x00, 0x01], "首帧应为 Annex-B")
+        let types = annexBNalTypes(first)
+        XCTAssertTrue(types.contains(7), "首帧应内嵌 SPS（NAL 7），实际类型 \(types)")
+    }
+
+    /// 解析 Annex-B 访问单元的全部 NAL 类型（测试辅助）。
+    private func annexBNalTypes(_ data: Data) -> [UInt8] {
+        let bytes = [UInt8](data)
+        var types: [UInt8] = []
+        var i = 0
+        while i + 4 <= bytes.count {
+            guard bytes[i] == 0, bytes[i + 1] == 0, bytes[i + 2] == 0, bytes[i + 3] == 1 else { i += 1; continue }
+            if i + 4 < bytes.count { types.append(bytes[i + 4] & 0x1F) }
+            i += 4
+        }
+        return types
     }
 }
 
-/// 帧去重闸门状态机（CGSnapshotFrameSource 的判定核心，抽纯结构后可测）。
-final class FrameDedupGateTests: XCTestCase {
-    func testIdenticalSignatureSendsOnlyFirstFrame() {
-        var gate = FrameDedupGate()
-        let sig = Data([1, 2, 3])
-        XCTAssertTrue(gate.shouldSend(sig), "首帧必须放行")
-        XCTAssertFalse(gate.shouldSend(sig), "相同签名应被吞")
-        XCTAssertFalse(gate.shouldSend(sig), "连续相同帧持续被吞")
-    }
-
-    func testChangedSignatureSendsAgain() {
-        var gate = FrameDedupGate()
-        XCTAssertTrue(gate.shouldSend(Data([1])))
-        XCTAssertTrue(gate.shouldSend(Data([2])), "画面变化应放行")
-        XCTAssertFalse(gate.shouldSend(Data([2])), "新画面稳态后继续吞")
-    }
-
-    func testNilSignatureSendsAndResets() {
-        var gate = FrameDedupGate()
-        XCTAssertTrue(gate.shouldSend(Data([7])))
-        XCTAssertTrue(gate.shouldSend(nil), "采样失败应放行兜底帧")
-        XCTAssertTrue(gate.shouldSend(Data([7])), "复位后同签名也应放行（不误吞变化）")
-    }
+/// uint32 大端字节（AVCC 长度前缀，测试辅助）。
+private func be32(_ v: UInt32) -> [UInt8] {
+    [UInt8((v >> 24) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 8) & 0xFF), UInt8(v & 0xFF)]
 }

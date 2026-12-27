@@ -4,7 +4,7 @@ import Foundation
 /// ```
 /// 偏移 长度 内容
 /// 0   2    magic 'M''S'
-/// 2   1    kind: 0x01=JSON, 0x02=JPEG
+/// 2   1    kind: 0x01=JSON, 0x02=JPEG, 0x03=H.264 访问单元(Annex-B)
 /// 3   1    flags(保留, 0)
 /// 4   4    payload 长度 uint32 小端
 /// 8   N    payload
@@ -13,6 +13,8 @@ public struct ProtocolFrame: Equatable {
     public enum Kind: UInt8 {
         case json = 0x01
         case jpeg = 0x02
+        /// H.264 访问单元（Annex-B 格式；IDR 帧内嵌 SPS/PPS）。真实捕获视频流。
+        case h264 = 0x03
     }
 
     public static let magic: [UInt8] = [0x4D, 0x53] // "MS"
@@ -47,6 +49,10 @@ public struct ProtocolFrame: Equatable {
 
     public static func jpeg(_ data: Data) -> ProtocolFrame {
         ProtocolFrame(kind: .jpeg, payload: data)
+    }
+
+    public static func h264(_ data: Data) -> ProtocolFrame {
+        ProtocolFrame(kind: .h264, payload: data)
     }
 }
 

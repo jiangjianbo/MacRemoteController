@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.14-t62"   // T62 多语言补全 + 跟随系统亮暗/主题 + 设置页手动切换语言；设置→应用 可核对
+        versionCode = 18
+        versionName = "1.15-t64"   // T64 视频管线降耗重构：事件驱动捕获 + H.264 硬编硬解 + heartbeat 控制帧；设置→应用 可核对
     }
 
     compileOptions {

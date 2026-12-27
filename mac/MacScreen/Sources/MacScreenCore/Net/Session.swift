@@ -13,7 +13,8 @@ public final class Session {
     public static let helloTimeout: TimeInterval = 5
     /// 默认空闲超时（秒）。实例可覆写以便单测加速看门狗场景。
     public static let defaultIdleTimeout: TimeInterval = 45
-    /// 空闲看门狗阈值：活跃 = 入站请求或视频帧外发（退后台保活靠 1fps 心跳帧续命）。
+    /// 空闲看门狗阈值：活跃 = 入站请求或视频帧外发或 heartbeat 控制帧外发
+    /// （事件驱动捕获下静止画面无视频帧，靠注册表 heartbeat 续命）。
     public var idleTimeout: TimeInterval = Session.defaultIdleTimeout
 
     public let connection: Connection
@@ -29,8 +30,8 @@ public final class Session {
             registry.viewersDidChange()
         }
     }
-    /// 观看者是否前台活跃。退后台不退订：保持订阅 + Mac 端降到 idleFps 心跳帧，
-    /// 回前台免重连（手机熄屏深睡时 ping 会被推迟，靠帧流喂 Mac 端看门狗）。
+    /// 观看者是否前台活跃。退后台不退订：保持订阅 + Mac 端降到 idleFps 速率上限，
+    /// 回前台免重连（手机熄屏深睡时 ping 被推迟，靠 Mac 端 heartbeat 控制帧喂看门狗）。
     public var isViewerActive = true {
         didSet {
             guard oldValue != isViewerActive else { return }
@@ -243,7 +244,7 @@ public final class Session {
             self.lastActivity = Date()
             for frame in frames {
                 switch frame.kind {
-                case .jpeg:
+                case .jpeg, .h264:
                     // 手机不会发视频；忽略
                     continue
                 case .json:
@@ -313,12 +314,25 @@ public final class Session {
     }
 
     /// 视频帧：仅发给已订阅且背压未超限的会话（超限丢帧，保实时性）。
-    func deliverVideoFrame(_ jpeg: Data) {
+    /// h264=true 发 0x03 帧（真实捕获硬编码流），否则 JPEG 0x02（Mock 源）。
+    func deliverVideoFrame(_ data: Data, h264: Bool) {
         queue.async { [weak self] in
             guard let self = self, self.state == .active, self.wantsVideo, !self.isClosed else { return }
             guard self.connection.sendBacklog < self.registry.videoBacklogLimit else { return }
-            self.connection.send(ProtocolFrame.jpeg(jpeg).encoded())
+            let frame = h264 ? ProtocolFrame.h264(data) : ProtocolFrame.jpeg(data)
+            self.connection.send(frame.encoded())
             self.lastActivity = Date()
+        }
+    }
+
+    /// 控制帧心跳（注册表周期触发）：事件驱动捕获下静止画面没有视频帧，
+    /// 由本心跳刷新 lastActivity 喂 Mac 端空闲看门狗——深睡场景手机 ping 被
+    /// 系统推迟时，这条是连接不被误杀的生命线。手机端把未知 op 安全忽略。
+    func deliverHeartbeat() {
+        queue.async { [weak self] in
+            guard let self = self, self.state == .active, !self.isClosed else { return }
+            self.lastActivity = Date()
+            self.sendEvent(ServerEvent.make("heartbeat"))
         }
     }
 

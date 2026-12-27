@@ -70,12 +70,33 @@ public final class SessionRegistry {
         queue.sync { sessions.filter { !$0.isClosed }.count }
     }
 
-    /// 广播 JPEG 视频帧（订阅了视频且无积压的会话）。
-    public func broadcastVideo(_ jpeg: Data) {
+    /// 广播视频帧（订阅了视频且无积压的会话）。h264=true 发 0x03 帧，否则 JPEG 0x02。
+    public func broadcastVideo(_ data: Data, h264: Bool) {
         let snapshot = queue.sync { sessions }
         for session in snapshot {
-            session.deliverVideoFrame(jpeg)
+            session.deliverVideoFrame(data, h264: h264)
         }
+    }
+
+    // MARK: 控制帧心跳
+
+    private var heartbeatTimer: DispatchSourceTimer?
+
+    /// 启动控制帧心跳：对仍订阅视频的会话每 interval 秒发一次 `heartbeat` 事件
+    /// 并刷新其空闲看门狗。事件驱动捕获后静止画面不再产生视频帧，退后台/深睡场景
+    /// （手机 ping 被系统推迟）下这是连接保活的唯一续命来源。
+    public func startHeartbeat(interval: TimeInterval = 15) {
+        guard heartbeatTimer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + interval, repeating: interval)
+        t.setEventHandler { [weak self] in
+            guard let self = self else { return }
+            for session in self.sessions where session.wantsVideo && !session.isClosed {
+                session.deliverHeartbeat()
+            }
+        }
+        heartbeatTimer = t
+        t.resume()
     }
 
     /// 广播 JSON 事件（如 capture-state）。

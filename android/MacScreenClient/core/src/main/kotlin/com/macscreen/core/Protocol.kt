@@ -5,7 +5,7 @@ package com.macscreen.core
  * ```
  * 偏移 长度 内容
  * 0   2    magic 'M''S'
- * 2   1    kind: 0x01=JSON, 0x02=JPEG
+ * 2   1    kind: 0x01=JSON, 0x02=JPEG, 0x03=H.264 Annex-B 访问单元
  * 3   1    flags(保留, 0)
  * 4   4    payload 长度 uint32 小端
  * 8   N    payload
@@ -13,7 +13,7 @@ package com.macscreen.core
  */
 data class ProtocolFrame(val kind: Kind, val payload: ByteArray) {
     enum class Kind(val value: Int) {
-        JSON(0x01), JPEG(0x02);
+        JSON(0x01), JPEG(0x02), H264(0x03);
 
         companion object {
             fun from(value: Int): Kind? = entries.firstOrNull { it.value == value }
@@ -27,6 +27,8 @@ data class ProtocolFrame(val kind: Kind, val payload: ByteArray) {
         fun json(jsonBytes: ByteArray): ProtocolFrame = ProtocolFrame(Kind.JSON, jsonBytes)
 
         fun jpeg(bytes: ByteArray): ProtocolFrame = ProtocolFrame(Kind.JPEG, bytes)
+
+        fun h264(annexBAccessUnit: ByteArray): ProtocolFrame = ProtocolFrame(Kind.H264, annexBAccessUnit)
     }
 
     fun encoded(): ByteArray {

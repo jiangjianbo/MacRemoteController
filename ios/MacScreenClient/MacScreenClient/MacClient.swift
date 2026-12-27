@@ -186,6 +186,10 @@ final class MacClient {
                     case .jpeg:
                         if self.handshakeDone { self.dispatchFrame(frame.payload) }
                         // 握手期不应有帧，丢弃
+                    case .h264:
+                        // Mac 端真实捕获为 H.264 硬编流（kind 0x03）：消费帧保持字节流
+                        // 同步（控制通道不受影响）；视频渲染暂未接入，画面忽略
+                        break
                     case .json:
                         guard let obj = try? JSONSerialization.jsonObject(with: frame.payload),
                               let dict = obj as? [String: Any] else { continue }

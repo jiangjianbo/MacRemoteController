@@ -1,8 +1,11 @@
 import Foundation
 import CoreGraphics
+import CoreVideo
+import IOSurface
 import AppKit
 
 /// JPEG 编码（NSBitmapImageRep，系统内置），支持按最大宽度缩放。
+/// 仅 Mock 视频源使用（真实捕获走 H.264 硬编码，见 DisplayStreamH264Source）。
 public enum JPEGEncoder {
     /// CGImage → JPEG Data；maxWidth > 0 且原图更宽时按比例缩小。
     public static func encode(_ image: CGImage, quality: Double, maxWidth: Int) -> Data? {
@@ -44,10 +47,11 @@ public struct FrameSourceInfo {
     }
 }
 
-/// 帧源协议：产 JPEG 帧的组件（真实捕获 / Mock）。所有实现必须线程安全。
+/// 帧源协议：产视频帧 Data（Mock 源=JPEG；真实源=H.264 Annex-B 访问单元）。
+/// 所有实现必须线程安全。
 public protocol FrameSource: AnyObject {
     var info: FrameSourceInfo { get }
-    /// 收到一帧（JPEG Data）。回调可能在后台线程。
+    /// 收到一帧（帧数据）。回调可能在后台线程。
     var onFrame: ((Data) -> Void)? { get set }
     func start() throws
     func stop()
@@ -59,29 +63,15 @@ public enum CaptureError: Error, CustomStringConvertible {
     case screenRecordingPermissionDenied
     case noDisplay
     case alreadyRunning
+    case encoderInitFailed(OSStatus)
 
     public var description: String {
         switch self {
         case .screenRecordingPermissionDenied: return "未授予「屏幕录制」权限"
         case .noDisplay: return "找不到显示器"
         case .alreadyRunning: return "捕获已在运行"
+        case .encoderInitFailed(let status): return "H.264 编码器初始化失败（\(status)）"
         }
-    }
-}
-
-/// 帧去重闸门（纯状态机，可单测）：连续相同签名只放行第一帧；
-/// nil 签名（采样失败）放行并复位，避免失败后误吞后续变化。
-struct FrameDedupGate {
-    private var last: Data?
-
-    mutating func shouldSend(_ signature: Data?) -> Bool {
-        guard let sig = signature else {
-            last = nil
-            return true
-        }
-        if sig == last { return false }
-        last = sig
-        return true
     }
 }
 
@@ -153,79 +143,86 @@ public final class MockFrameSource: FrameSource {
     }
 }
 
-// MARK: - 真实捕获：CGDisplayCreateImage 定时快照流
+// MARK: - 真实捕获：CGDisplayStream 事件驱动 + VideoToolbox 硬件 H.264
 
-public final class CGSnapshotFrameSource: FrameSource {
+/// 事件驱动帧源：系统仅在屏幕内容变化时回调（推送 IOSurface），静止画面零轮询零编码；
+/// 帧率上限由 FrameRateLimiter 施加（fps 语义=上限而非定时器周期）。
+/// 缩放发生在捕获层（CGDisplayStream 内部缩放到目标尺寸），编码经 IOSurface 零拷贝
+/// 进 VideoToolbox 硬件编码器，全程无 CPU 位图缩放、无 CPU JPEG 编码。
+public final class DisplayStreamH264Source: FrameSource {
     public var onFrame: ((Data) -> Void)?
     public private(set) var running = false
     public let info: FrameSourceInfo
 
-    private let queue = DispatchQueue(label: "macscreen.capture")
-    private var timer: DispatchSourceTimer?
     private let displayID: CGDirectDisplayID
     private let fps: Int
-    private let quality: Double
-    private let maxWidth: Int
-    /// 是否启用帧去重（前台活跃时 true；后台保活必须 false，见 CaptureController）。
-    private let dedup: Bool
-    /// 帧去重闸门（仅 dedup=true 时使用）。
-    private var dedupGate = FrameDedupGate()
+    private let bitrate: Int
+    private let queue = DispatchQueue(label: "macscreen.capture.h264")
+    /// mach_absolute_time 刻度 → 秒 的换算系数（displayTime 为 Mach 刻度）。
+    private let machToSeconds: Double
+    private var stream: CGDisplayStream?
+    private var encoder: H264Encoder?
+    private var limiter = FrameRateLimiter()
 
-    public init(fps: Int, quality: Double, maxWidth: Int, dedup: Bool = true,
+    /// 权限预检（10.15+）。无权限时 CGDisplayStream 拿不到窗口内容。
+    public static func hasScreenRecordingPermission() -> Bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    public init(fps: Int, maxWidth: Int, quality: Double,
                 displayID: CGDirectDisplayID = CGMainDisplayID()) {
         self.displayID = displayID
         self.fps = fps
-        self.quality = quality
-        self.maxWidth = maxWidth
-        self.dedup = dedup
         let bounds = CGDisplayBounds(displayID)
         let pw = maxWidth > 0 ? maxWidth : Int(bounds.width)
         let ph = max(1, Int((bounds.height * (Double(pw) / max(bounds.width, 1))).rounded()))
         self.info = FrameSourceInfo(pixelWidth: pw, pixelHeight: ph)
-    }
-
-    /// 权限预检（10.15+）。无权限时 CGDisplayCreateImage 得不到窗口内容。
-    public static func hasScreenRecordingPermission() -> Bool {
-        CGPreflightScreenCaptureAccess()
+        self.bitrate = BitratePolicy.bitrate(width: pw, height: ph, fps: fps, quality: quality)
+        var timebase = mach_timebase_info_data_t()
+        _ = mach_timebase_info(&timebase)
+        self.machToSeconds = Double(timebase.numer) / Double(timebase.denom) / 1_000_000_000
     }
 
     public func start() throws {
         guard !running else { throw CaptureError.alreadyRunning }
         guard CGDisplayIsActive(displayID) != 0 else { throw CaptureError.noDisplay }
+        let encoder = try H264Encoder(width: info.pixelWidth, height: info.pixelHeight,
+                                      fps: fps, bitrate: bitrate)
+        encoder.onAccessUnit = { [weak self] data in self?.onFrame?(data) }
+        let handler: CGDisplayStreamFrameAvailableHandler = { [weak self] status, machTime, surface, _ in
+            self?.handleFrame(status: status, machTime: machTime, surface: surface)
+        }
+        guard let stream = CGDisplayStream(
+            dispatchQueueDisplay: displayID,
+            outputWidth: info.pixelWidth, outputHeight: info.pixelHeight,
+            pixelFormat: Int32(kCVPixelFormatType_32BGRA),
+            properties: nil,
+            queue: queue,
+            handler: handler) else { throw CaptureError.noDisplay }
+        stream.start()
+        self.stream = stream
+        self.encoder = encoder
+        limiter.reset()
         running = true
-        let t = DispatchSource.makeTimerSource(queue: queue)
-        t.schedule(deadline: .now(), repeating: 1.0 / Double(fps))
-        t.setEventHandler { [weak self] in self?.produceFrame() }
-        timer = t
-        t.resume()
     }
 
     public func stop() {
-        timer?.cancel()
-        timer = nil
         running = false
+        stream?.stop()
+        stream = nil
+        encoder?.finish()
+        encoder = nil
     }
 
-    /// 64×64 灰度缩略签名（纯函数可测）。同屏内容两次采样一致 → 判定画面未变。
-    /// 灰度+低分辨率可能漏掉极小变化（如纯光标移动），代价是少发一帧，可接受。
-    static func thumbnailSignature(of image: CGImage) -> Data? {
-        let side = 64
-        guard let ctx = CGContext(data: nil, width: side, height: side,
-                                  bitsPerComponent: 8, bytesPerRow: side,
-                                  space: CGColorSpaceCreateDeviceGray(),
-                                  bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
-        ctx.interpolationQuality = .low
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        guard let buf = ctx.data else { return nil }
-        return Data(bytes: buf, count: side * side)
-    }
-
-    private func produceFrame() {
-        guard let image = CGDisplayCreateImage(displayID) else { return }
-        // 画面未变：直接跳过缩放与 JPEG 编码（闲置/静态画面 CPU 趋近 0）。
-        // 仅前台活跃启用；后台保活模式逐帧照发（心跳语义，喂空闲看门狗）。
-        if dedup, !dedupGate.shouldSend(Self.thumbnailSignature(of: image)) { return }
-        guard let jpeg = JPEGEncoder.encode(image, quality: quality, maxWidth: maxWidth) else { return }
-        onFrame?(jpeg)
+    /// 屏幕变化回调（在捕获队列上）：限速 → IOSurface 包 CVPixelBuffer → 硬编码器。
+    /// 编码器拥塞超限拒收时直接丢帧（实时流，下一帧即为最新画面）。
+    private func handleFrame(status: CGDisplayStreamFrameStatus, machTime: UInt64, surface: IOSurface?) {
+        guard running, status == .frameComplete, let surface = surface, let encoder = encoder else { return }
+        let seconds = Double(machTime) * machToSeconds
+        guard limiter.shouldPass(at: seconds, minInterval: 1.0 / Double(fps)) else { return }
+        var unmanaged: Unmanaged<CVPixelBuffer>?
+        guard CVPixelBufferCreateWithIOSurface(kCFAllocatorDefault, surface, nil, &unmanaged) == kCVReturnSuccess,
+              let buffer = unmanaged?.takeRetainedValue() else { return }
+        _ = encoder.encode(buffer, ptsSeconds: seconds)
     }
 }

@@ -97,8 +97,10 @@ interface MacConnectionListener {
     fun onHelloAck(ack: ServerResponse.HelloAck)
     /** 收到屏幕信息。 */
     fun onScreenInfo(info: ScreenInfo)
-    /** 收到 JPEG 帧。 */
+    /** 收到 JPEG 帧（Mock 捕获源）。 */
     fun onFrame(jpeg: ByteArray)
+    /** 收到 H.264 Annex-B 访问单元（真实捕获源，MediaCodec 逐 AU 送解码）。默认忽略。 */
+    fun onH264Frame(accessUnit: ByteArray) {}
     /** 收到其他 JSON 事件。 */
     fun onEvent(response: ServerResponse)
     /** 连接断开；reason 为 null 表示原因未知。 */
@@ -171,7 +173,7 @@ class MacConnection(private val transport: Transport) {
                             else -> { /* 握手期间的其他事件，握手完成后交给回调 */ }
                             }
                         }
-                        ProtocolFrame.Kind.JPEG -> { /* 握手期间不应有帧，忽略 */ }
+                        ProtocolFrame.Kind.JPEG, ProtocolFrame.Kind.H264 -> { /* 握手期间不应有帧，忽略 */ }
                     }
                     if (ack != null) break
                 }
@@ -218,6 +220,7 @@ class MacConnection(private val transport: Transport) {
                     for (frame in decoder.feed(buf, 0, n)) {
                         when (frame.kind) {
                             ProtocolFrame.Kind.JPEG -> listener.onFrame(frame.payload)
+                            ProtocolFrame.Kind.H264 -> listener.onH264Frame(frame.payload)
                             ProtocolFrame.Kind.JSON -> {
                                 when (val resp = ServerResponse.parse(frame.payload)) {
                                     is ServerResponse.HelloAck -> listener.onHelloAck(resp)

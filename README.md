@@ -11,6 +11,8 @@
 | iOS 端 | Swift/SwiftUI（部署目标 iOS 13.0；`CoreLogic` 跨平台纯 Swift + `MacScreenClient` app；SFSpeechRecognizer、AVFoundation QR、NWConnection/NWBrowser） | `ios/` |
 | 脚本 | 统一 build/clean、开发期 start/stop、端到端测试 | `scripts/` + 根目录垫片 |
 
+**设计文档**：系统与三端的设计事实（协议契约、安全边界、会话规则、各端内部机制）以 [docs/overview.md](docs/overview.md) 为入口的文档体系为权威（按 [docs/文档规范.md](docs/文档规范.md) 组织）；本 README 只保留使用说明与人工验证清单，与设计文档冲突时以 docs 为准。
+
 设计原则：**尽量使用操作系统内置能力，不自己造轮子**。录屏用 CGDisplayCreateImage 快照流，鼠标键盘用 CGEvent 注入，服务发现用 Bonjour/NsdManager，扫码用 CoreImage / ML Kit，开机启动用 launchd LaunchAgents，语音转文字用手机内置 SpeechRecognizer 或用户自配的云端大模型接口。
 
 ## 快速开始（Mac 端）
@@ -86,12 +88,9 @@ macscreen-agent [--daemon] [--port N] [--mock-capture] [--mock-input]
 4. 多行编辑模式：全屏编辑框 + 顶部工具栏（⏎ 回车开关、⇲ 回看、🎤 语音、➤ 发送[高亮默认按钮]）；语音识别文本永远插入到光标位置。
    ⇲ 回到查看模式（自动收起键盘看画面）；查看模式点文本框，内容超 3 行又自动回多行编辑。
 5. ▦ 窗口列表：列出 Mac 可见窗口标题（限 2 行省略），选择即激活该窗口（聚焦）。
-6. 🎤 语音输入：设置里三选一（T53）——「内置语音识别（xxx引擎）」（系统 SpeechRecognizer，检测到多个识别引擎时给下拉框选择，选定按组件绑定不经系统默认；T60：小米/红米 HyperOS 上改走引擎自带的识别界面——服务式后台识别会被系统拒绝麦克风——注意 MiBrain 引擎单次硬限 5 秒且要检测到说完停顿才出结果，T61：弹窗弹出后页面顶部倒计时「请说话 3→2→1」，数到 0 就停顿；长听写用云端/本地大模型模式）、「本地识别模型」（离线优先，下拉框列出引擎侧已装/可下载的本机模型，需 Android 13（API 33）+ 才能枚举、枚举不出仍可离线优先运行）、「云端转写」（OpenAI 兼容 `/audio/transcriptions` 或直接 POST WAV，可配 URL/Key/模型）、「本地大模型 API」（T59，见下）。
-   内置识别按「适配器模式」运行（设计文档 docs/voice-adapter-design.md）：App 启动时采集系统画像（厂商/品牌/机型/Android 版本 + ROM 属性），自动选定适配器——小米/红米/POCO（MIUI/HyperOS）走小米专用适配器（`isRecognitionAvailable` 误报不放弃，直接按系统登记的默认识别服务组件绑定 MiBrain `com.xiaomi.mibrain.speech`，识别语言 zh-CN，不依赖 partial 中间结果；首次使用可能需在小爱同学里同意语音协议），其余设备走标准适配器（识别语言自动跟随系统语言，优先离线）。
-   标准适配器会自动诊断环境（有无语音识别服务、系统默认服务、组件是否被禁用/冻结），不可用时弹对话框给出针对性指导并支持「去处理」/「改用云端」一键跳转。非小米的国产机（HyperOS 等）用本地识别需：谷歌框架 + Google「Speech Recognition & Synthesis」（com.google.android.tts）+ 系统默认语音识别选 Google + 给组件解除省电冻结；Google 识别服务端需可访问谷歌网络，大陆网络建议直接用云端转写。设置页可查看实际生效的适配器与系统画像。
-   语音测试：设置页有「测试语音识别」按钮（T57）——按表单当前所选模式/引擎/模型/云端配置（未保存也生效）实测一次：本机模式走对应适配器，云端模式录一段现场转写；聆听中再点一次结束，结果弹「识别成功：<文本>」或失败说明；缺麦克风权限先弹引导。
-   本地大模型转写（T59）：设置页第四个语音模式「本地大模型 API」——录音 → WAV → 本机/局域网内 **OpenAI 兼容端点**的 `chat/completions`（`input_audio` base64 音频段），适配 Google AI Edge Gallery（开启其 Edge Server 后默认 `http://127.0.0.1:8888`）、Ollama、llama.cpp server 等，仅约定协议不绑定厂商（注意：官方 Play 版 Gallery 目前**未**内置本地 HTTP API，OpenAI 兼容 Edge Server 是社区 fork/PR #647 提供的能力，需安装对应 fork 版并在 Gallery 内加载支持音频输入的模型如 Gemma 3n）。填服务地址 → 点「检测模型」（探测 `/v1/models`，进入设置页也会自动探测一次）→ 下拉选模型（或留「自动」使用时探测首个）；投屏页语音与设置页测试按钮同路径生效。
-   麦克风权限：投屏页开始语音、设置页进入时都会检查；缺权限时给出提示与「去权限设置/去授权麦克风」按钮（曾选「不再询问」后这是唯一入口），跳系统应用详情页开启。投屏页点语音后权限不足一律给跳转按钮（T56）：本应用缺权限跳本应用设置，本应用权限正常而语音引擎应用（如 MiBrain/Google）自身被撤了麦克风权限则提示并跳该引擎应用的设置页；从设置页授权返回后自动继续刚才的语音。
+6. 🎤 语音输入：设置里四选一（识别语言跟随界面语言）——「内置语音识别」（系统 SpeechRecognizer；检测到多个引擎时给下拉框，选定按组件绑定不经系统默认。小米/红米/POCO 自动走**小米专用适配器**：直连 MiBrain `com.xiaomi.mibrain.speech`、经引擎自带识别界面工作、单次硬限 5 秒、页面顶部「🎙 请说话 3→2→1」倒计时引导；其余设备走**标准适配器**，优先离线并自动诊断环境，不可用给针对性指导与「去处理/改用云端」跳转。适配机制与 ROM 差异详见 [voice-adapter 详细设计](docs/system/subsystems/android-client/details/voice-adapter.md)）、「本地识别模型」（离线优先，Android 13+ 可枚举已装/可下载模型）、「云端转写」（OpenAI 兼容 `/audio/transcriptions` 或直接 POST WAV，可配 URL/Key/模型）、「本地大模型 API」（录音 → WAV → 本机/局域网 **OpenAI 兼容端点**的 `chat/completions`（`input_audio`），适配 Google AI Edge Gallery 社区 fork（Edge Server 为 PR #647 能力，官方 Play 版未内置）、Ollama、llama.cpp server 等；填服务地址 → 「检测模型」→ 选模型）。
+   非小米国产机（无谷歌框架）用内置/本地识别需：谷歌框架 + Google「Speech Recognition & Synthesis」（com.google.android.tts）+ 系统默认语音识别选 Google + 解除省电冻结，且需可访问谷歌网络——**大陆网络建议直接用云端转写**。设置页顶部显示实际生效的适配器与系统画像，并有「测试语音识别」按钮按表单当前配置实测一次（未保存也生效）。
+   麦克风权限：投屏页开始语音、设置页进入时都会检查；缺权限给出提示与「去权限设置/去授权麦克风」按钮（曾选「不再询问」后这是唯一入口）。投屏页点语音权限不足一律给跳转按钮（T56）：本应用缺权限跳本应用设置；本应用权限正常而语音引擎应用（MiBrain/Google 等）被撤了麦克风权限则提示并跳该引擎应用设置页；从设置页授权返回后自动继续刚才的语音。
 7. 调试日志上报（T55）：设置页「把调试日志上报给电脑端」默认开启——连接期间手机把本地日志（连接/语音引擎发现与绑定决策/识别错误码）每 10 秒批量发给电脑端，落盘到仓库 `logs/phone-logs/<设备名>-<deviceId 前8位>.log`（每批首行带时间戳与设备名，超 1MB 自动轮转 .old），电脑端看文件即可排障，无需 adb logcat。
 7. 多语言与外观（T62）：界面自动跟随系统语言（内置简体中文与英文，其余回退英文）与系统深色模式（继承厂商主题/动态取色——投屏画面上的浮动工具栏、语音覆盖层等「内容层」保持白字+半透明黑衬底不随主题变化）；设置页新增「语言与外观」——语言可手动指定（跟随系统/简体中文/English），Android 13+ 由系统接管（与「系统设置→应用语言」互通、系统持久化），更低版本应用内记忆并自动重建页面；深色模式可手动指定（跟随系统/浅色/深色），手动值全版本由应用自身按 uiMode 资源限定符覆盖（主题两份：values 浅色 / values-night 深色，厂商 ROM 的系统深色 API 不响应也生效），「跟随系统」时系统亮暗切换随 Activity 重建生效；语音识别语言跟随当前界面语言一起切换（小米适配器中文统一 zh-CN）；连接/语音错误文案全部本地化。全部按钮图标化并附 contentDescription（无障碍服务可读）。
 8. 熄屏休眠再解锁后自动重连恢复画面（熄屏期间 ping 被系统推迟，连接可能被 Mac 端空闲看门狗掐断）。
@@ -113,33 +112,20 @@ iOS e2e（模拟器自动化）：启动 mock agent（`--mock-capture --mock-inp
 
 ## 协议摘要
 
-二进制帧（两端字节级一致，含互操作单测向量）：
+帧格式、JSON 消息目录、加密信封、QR 格式与版本兼容规则的**权威定义**在设计文档：
+[protocol-frame.md](docs/system/details/protocol-frame.md)（安全与设备信任：[security.md](docs/system/details/security.md)；会话/保活/背压/日志上报：[session-lifecycle.md](docs/system/details/session-lifecycle.md)；文件分享服务规格：[file-share.md](docs/system/subsystems/mac-agent/details/file-share.md)）。
 
-```
-magic 'MS'(4D 53) | kind(01=JSON, 02=JPEG) | flags(00) | u32 LE length | payload
-```
-
-操作（JSON，含 `id` 回带）：`hello{token,deviceName,deviceId?,deviceToken?,model?}`（5s 握手超时；首次扫码配对成功后 Mac 按 deviceId 登记并签发专用 deviceToken（hello-ack 下发），后续直连只带 deviceToken 免扫码；被 Mac 端删除的设备须重新扫码。直连授权为双要素（deviceId + 上次令牌成对匹配，电脑端
-保存每台手机的上次令牌；单纯手机 id 无论信任与否均不能直连）：非信任设备令牌 8 小时有效
-（直连自动续期），过期须重新扫码；受信任设备的令牌过期不影响直连，关闭信任即取消豁免）。
-握手强制加密：配对密钥随二维码下发（QR 为带外信道），hello / hello-ack 用 AES-256-GCM
-封信封，令牌与设备 id 传输全程不出明文）→ `hello-ack`；`ping/get-status/subscribe{video,active?,viewportW?}/set-capture/list-windows/activate-window{windowId}/mouse{action,x,y 归一化}/scroll/type-text{text,submit}/press-key{key,modifiers}`；错误返回 `error{code,message}`。
-
-QR 内容：`macscreen://connect?host=..&port=..&token=..&name=..`。
-
-安全：连接先过 LANGuard（仅回环、RFC1918 同网段 v4、同 /64 链路本地 v6 放行），再验 hello token；视频帧背压丢弃（最多积压 3 帧），45s 空闲断开。
-
-文件分享（扫码下载）：独立极小 HTTP 服务，端口 = 主端口 + 1，仅支持 `GET/HEAD /file` 单一路径，分块流式发送（256KB/块）；与主服务共用同一 LANGuard 策略（公网/异网段一律拒绝），只分享当前设定的单个文件，中文文件名经 RFC 5987 `filename*=UTF-8''` 编码下发。
+速记（详见上述文档）：TCP 二进制帧 `magic 'MS' | kind(01=JSON, 02=JPEG, 03=H.264) | flags | u32 LE length | payload`；握手强制 AES-256-GCM 信封（配对密钥随二维码带外下发，无明文回退）；QR `macscreen://connect?host=..&port=..&token=..&name=..&k=..`；仅同网段/回环可连（公网一律拒绝）；真实捕获为 CGDisplayStream 事件驱动 + VideoToolbox 硬编 H.264（Annex-B，IDR 内嵌 SPS/PPS；Mock 源仍产 JPEG），静止画面零轮询、保活由服务端对订阅会话每 15s 广播 heartbeat 控制帧；视频帧背压丢弃（最多积压 3 帧），45s 空闲断开、手机 15s ping 保活。
 
 ## 测试
 
 | 层 | 命令 | 当前状态 |
 |---|---|---|
-| Mac 单测 | `cd mac/MacScreen && swift test` | 91 tests, 0 failures（含 FileShare 回环下载集成测试） |
-| Android core 单测 | `scripts/android-build.sh`（`:core:test`） | 38 tests, 0 failures |
-| iOS CoreLogic 单测 | `scripts/ios-build.sh`（`swift test`） | 29 tests, 0 failures（帧协议/鼠标映射/手势分类跨平台向量） |
+| Mac 单测 | `cd mac/MacScreen && swift test` | 145 tests, 0 failures（含 VT H.264 编码冒烟、FileShare 回环下载集成测试） |
+| Android core 单测 | `scripts/android-build.sh`（`:core:test`） | 111 tests, 0 failures |
+| iOS CoreLogic 单测 | `scripts/ios-build.sh`（`swift test`） | 37 tests, 0 failures（帧协议/鼠标映射/手势分类跨平台向量） |
 | iOS e2e | mock agent + 模拟器自动连接脚本 | connected/帧流/鼠标/文字/窗口列表断言全绿 |
-| 端到端 | `./scripts/e2e.sh`（真实 TCP：mock Agent ↔ PhoneSimulator） | HTTP 下载 1 + 正向 13 + 反向 2 断言全过 |
+| 端到端 | `./scripts/e2e.sh`（真实 TCP：mock Agent ↔ PhoneSimulator） | HTTP 下载 1 + 正向 14 + 反向 2 + 直连 1 断言全过 |
 
 ## 发版（GitHub Actions）
 
@@ -160,6 +146,8 @@ git tag v0.1 && git push origin v0.1    # 触发 .github/workflows/release.yml
 Mock 策略：两端核心逻辑均可在无硬件/无权限环境下验证（MockFrameSource、MockInputInjector、MockWindowService、FakeConnection、PipeTransport、FakeHttpPoster 等）。
 
 ## 人工验证清单（自动化覆盖不到的部分）
+
+> 交互行为的设计依据见 [docs/system/details/interaction.md](docs/system/details/interaction.md)（两端交互设计）；验收发现问题先对照该文档判断是缺陷还是设计约定。
 
 - [ ] Mac 端「系统设置 → 隐私与安全性 → 屏幕录制」授权后，真实画面出现在手机。
 - [ ] iOS 真机：自动签名安装成功，扫码连接 / 本地语音识别在真机上可用（模拟器无法验证相机与麦克风）。
@@ -182,7 +170,7 @@ Mock 策略：两端核心逻辑均可在无硬件/无权限环境下验证（Mo
 - [ ] 说话倒计时（T61）：引擎弹窗弹出后页面顶部出现「🎙 请说话 3→2→1→✋ 停，等待结果…」，数到 0 时停顿，约 4 秒内出文本；结果弹出/取消后倒计时消失；云端/本地大模型模式不出现倒计时
 - [ ] 小米/红米真机：设置页显示「本地语音适配器：小米专用」，点 🎤 说话能出中文文本
       （UI 全程「聆听中…」占位属预期，MiBrain 不吐中间结果）；首次失败时按
-      `adb logcat -s VoiceRecognizer` 错误码排查（详见 docs/voice-adapter-design.md §9）。
+      `adb logcat -s VoiceRecognizer` 错误码排查（详见 [voice-adapter 详细设计 §9](docs/system/subsystems/android-client/details/voice-adapter.md)）。
 - [ ] 非小米设备回归：设置页显示「本地语音适配器：标准通用」，行为与改造前一致。
 - [ ] 多语言与外观（T62）：系统语言切 English 全界面变英文（含错误提示）；设置页「语言与外观」手动切语言/深色立即生效且重启保持；系统深色模式切换时界面跟随（厂商主题机验证动态取色继承）；语音识别语言随界面语言切换；API 33+ 真机验证「系统设置→应用语言」与本应用设置互通。
 - [ ] 勾选「开机启动」后重启 Mac，Agent 自动运行。
@@ -207,6 +195,6 @@ App 内置全局崩溃捕获：任何未捕获异常会先把堆栈追加写入 
   SpeechRecognizer 要么不存在、要么由厂商私有服务承接（小米为 MiBrain
   `com.xiaomi.mibrain.speech`，部分需先在小爱同学中同意语音协议，且实际走厂商云端
   而非本地）。小米/红米/POCO 已由小米专用适配器直连 MiBrain（T52，见
-  docs/voice-adapter-design.md），其余厂商仍有前置检测与明确提示，并对厂商服务
+  [voice-adapter 详细设计](docs/system/subsystems/android-client/details/voice-adapter.md)），其余厂商仍有前置检测与明确提示，并对厂商服务
   "无响应卡死"做了 8 秒兜底。**非小米国产机型推荐直接使用云端大模型转写**。
 - dist 产物为 ad-hoc 签名：**每次重新构建后二进制身份会变化，屏幕录制授权需要重新勾选一次**；如需免重签可用自己的证书签名（`codesign --force --sign <你的身份> dist/MacScreenAgent`）。

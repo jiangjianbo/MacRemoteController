@@ -14,8 +14,8 @@ public final class CaptureController {
     /// 视频订阅者数（由 Runtime 注入注册表回调更新）。>0 且总开关开启才捕获，
     /// 无人观看时停止抓屏/编码，避免空转烧 CPU。
     public private(set) var videoSubscribers = 0
-    /// 全部观看者退后台时压到的低帧率（保活心跳帧：帧流续喂空闲看门狗，
-    /// 回前台自动恢复全帧率，免重连）。老版深睡场景 ping 被推迟，帧流更可靠。
+    /// 全部观看者退后台时压到的低帧率上限（帧只在画面变化时产生，事件驱动下
+    /// 这只是速率上限；连接保活由注册表 heartbeat 控制帧负责，不依赖视频帧）。
     public var idleFps = 1
     /// 是否至少一个观看者前台活跃（私有聚合态）。
     private var anyViewerActive = true
@@ -28,10 +28,6 @@ public final class CaptureController {
         let fps: Int
         let quality: Double
         let maxWidth: Int
-        /// 帧去重开关：仅前台活跃时启用（画面未变跳过编码）。
-        /// 后台保活模式必须禁用——心跳帧是喂空闲看门狗的生命线，
-        /// 被去重吞掉后深睡场景（ping 被系统推迟）连接会被误杀。
-        let dedup: Bool
     }
 
     private let settings: SettingsStore
@@ -52,7 +48,7 @@ public final class CaptureController {
 
     private var effectiveParams: SourceParams {
         SourceParams(fps: effectiveFps, quality: settings.quality,
-                     maxWidth: effectiveMaxWidth, dedup: anyViewerActive)
+                     maxWidth: effectiveMaxWidth)
     }
 
     public init(settings: SettingsStore, config: LaunchConfig) {
@@ -74,7 +70,7 @@ public final class CaptureController {
     }
 
     public var permissionGranted: Bool {
-        CGSnapshotFrameSource.hasScreenRecordingPermission()
+        DisplayStreamH264Source.hasScreenRecordingPermission()
     }
 
     /// 启动捕获（若设置允许）。权限不足时按配置降级为 Mock。
@@ -89,7 +85,7 @@ public final class CaptureController {
             runningParams = params
             lastError = nil
             emitState()
-            Log.i("捕获已启动：\(usingMock ? "Mock" : "真实屏幕") fps=\(params.fps) maxWidth=\(params.maxWidth)\(videoSubscribers > 0 && !anyViewerActive ? "（后台保活降帧）" : "")")
+            Log.i("捕获已启动：\(usingMock ? "Mock(JPEG)" : "H.264 硬编") fps≤\(params.fps) maxWidth=\(params.maxWidth)\(videoSubscribers > 0 && !anyViewerActive ? "（后台保活降帧）" : "")")
         } catch {
             source = nil
             isRunning = false
@@ -157,10 +153,10 @@ public final class CaptureController {
             usingMock = true
             return mockSource(params: params)
         }
-        if CGSnapshotFrameSource.hasScreenRecordingPermission() {
+        if DisplayStreamH264Source.hasScreenRecordingPermission() {
             usingMock = false
-            return CGSnapshotFrameSource(fps: params.fps, quality: params.quality,
-                                         maxWidth: params.maxWidth, dedup: params.dedup)
+            return DisplayStreamH264Source(fps: params.fps, maxWidth: params.maxWidth,
+                                           quality: params.quality)
         }
         guard config.mockFallbackIfDenied, settings.mockFallback else {
             throw CaptureError.screenRecordingPermissionDenied

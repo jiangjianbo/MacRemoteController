@@ -18,6 +18,9 @@ final class Simulator {
     let lock = NSLock()
     var pendingEvents: [(op: String, dict: [String: Any])] = []
     var frameCount = 0
+    /// 各编码帧类型计数（0x02=JPEG/Mock，0x03=H.264/真实捕获）。
+    var jpegFrames = 0
+    var h264Frames = 0
     var closedByServer = false
     let eventSignal = DispatchSemaphore(value: 0)
     let frameSignal = DispatchSemaphore(value: 0)
@@ -62,7 +65,10 @@ final class Simulator {
             for frame in frames {
                 switch frame.kind {
                 case .jpeg:
-                    self.lock.lock(); self.frameCount += 1; self.lock.unlock()
+                    self.lock.lock(); self.frameCount += 1; self.jpegFrames += 1; self.lock.unlock()
+                    self.frameSignal.signal()
+                case .h264:
+                    self.lock.lock(); self.frameCount += 1; self.h264Frames += 1; self.lock.unlock()
                     self.frameSignal.signal()
                 case .json:
                     guard let obj = try? JSONSerialization.jsonObject(with: frame.payload),
@@ -266,9 +272,10 @@ if args.scenario == "basic" {
 _ = sim.request("subscribe", ["video": true], id: 2)
 _ = sim.waitFor(op: "screen-info", timeout: 5)
 let frames = sim.waitForFrames(5, timeout: TimeInterval(args.frameWait))
-sim.check("收到 ≥5 帧 JPEG", frames >= 5, detail: "实际 \(frames) 帧")
+let (jpegN, h264N) = (sim.jpegFrames, sim.h264Frames)
+sim.check("收到 ≥5 帧视频", frames >= 5, detail: "实际 \(frames) 帧（JPEG=\(jpegN) H.264=\(h264N)）")
 if frames > 0 {
-    sim.check("JPEG 帧在屏幕信息之后可正常解码（数量断言）", frames >= 5)
+    sim.check("视频帧与编码类型计数一致", jpegN + h264N == frames)
 }
 
 // 3. ping

@@ -120,12 +120,18 @@ public final class AgentRuntime {
         self.server.apkUpdateProvider = { [weak self] in self?.apkUpdateAnnouncement() }
         router.clientsProvider = { [weak registry] in registry?.count() ?? 0 }
         capture.onStateChange = { [weak registry] event in registry?.broadcastEvent(event) }
-        capture.onFrame = { [weak registry] jpeg in registry?.broadcastVideo(jpeg) }
-        // 按观看者统计门控捕获：有人看才抓屏编码；全退后台降 idleFps 保活；
+        capture.onFrame = { [weak registry, weak capture] data in
+            guard let registry = registry else { return }
+            // Mock 源产 JPEG（0x02），真实捕获产 H.264 硬编访问单元（0x03）
+            registry.broadcastVideo(data, h264: !(capture?.usingMock ?? false))
+        }
+        // 按观看者统计门控捕获：有人看才抓屏编码；全退后台降 idleFps；
         // 按手机视口缩放分辨率。无人观看时 CPU 归零。
         registry.onViewersChanged = { [weak capture] stats in
             capture?.setViewers(stats)
         }
+        // 控制帧心跳：静止画面无视频帧时仍保活连接（喂空闲看门狗）
+        registry.startHeartbeat()
     }
 
     public func start() {

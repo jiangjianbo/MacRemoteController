@@ -57,7 +57,7 @@ import com.macscreen.core.voice.WavEncoder
 class ScreenActivity : BaseActivity() {
 
     private lateinit var app: ClientApp
-    private lateinit var videoView: VideoView
+    private lateinit var videoPane: VideoPane
     private lateinit var statusText: TextView
     private lateinit var screenPane: LinearLayout
     private lateinit var editPane: LinearLayout
@@ -249,8 +249,8 @@ class ScreenActivity : BaseActivity() {
         screenPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         val videoArea = FrameLayout(this)
-        videoView = VideoView(this)
-        videoArea.addView(videoView, FrameLayout.LayoutParams(
+        videoPane = VideoPane(this)
+        videoArea.addView(videoPane, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         videoArea.addView(buildFloatingToolbar(), FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -398,7 +398,7 @@ class ScreenActivity : BaseActivity() {
         resetBtn = iconButton(R.drawable.ic_reset_zoom, R.string.cd_reset_zoom).apply {
             visibility = View.GONE
             setOnClickListener {
-                videoView.resetView()
+                videoPane.resetView()
                 syncResetButton()
             }
         }
@@ -511,7 +511,7 @@ class ScreenActivity : BaseActivity() {
 
     /** 缩放态才显示「还原」按钮；每次缩放变化后调用。 */
     private fun syncResetButton() {
-        resetBtn.visibility = if (videoView.isZoomed) View.VISIBLE else View.GONE
+        resetBtn.visibility = if (videoPane.isZoomed) View.VISIBLE else View.GONE
     }
 
     // MARK: 全屏模式（T49）
@@ -687,6 +687,8 @@ class ScreenActivity : BaseActivity() {
         override fun onScreenInfo(info: ScreenInfo) {
             handler.post {
                 screenInfo = info
+                // H.264 流提示尺寸（Mac 实际编码尺寸），解码器 format-change 会再修正
+                videoPane.setH264Size(info.pixelWidth, info.pixelHeight)
                 // 从基础文案重建而非追加：screen-info 多次下发会让分辨率重复 N 次（T50）
                 val base = connectedBaseText ?: return@post
                 statusText.text = base + getString(R.string.screen_info_fmt,
@@ -695,7 +697,11 @@ class ScreenActivity : BaseActivity() {
         }
         override fun onFrame(jpeg: ByteArray) {
             lastFrameAt = System.currentTimeMillis()
-            videoView.onFrame(jpeg)
+            videoPane.onJpegFrame(jpeg)
+        }
+        override fun onH264Frame(au: ByteArray) {
+            lastFrameAt = System.currentTimeMillis()
+            videoPane.onH264Frame(au)
         }
         override fun onEvent(response: ServerResponse) {
             when (response) {
@@ -721,7 +727,7 @@ class ScreenActivity : BaseActivity() {
                 handler.removeCallbacks(pingTask)
                 handler.removeCallbacks(logFlushTask)
                 AppLog.w("Screen", "连接断开：${reason?.code ?: "未知原因"}")
-                videoView.clear()
+                videoPane.clear()
                 statusText.text = getString(R.string.disconnected_fmt,
                     ErrorTexts.closed(this@ScreenActivity, reason)) + getString(R.string.auto_reconnecting)
                 syncStatusVisibility()
@@ -739,8 +745,8 @@ class ScreenActivity : BaseActivity() {
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (editPane.visibility == View.VISIBLE) return super.onTouchEvent(event)
-        val zoomed = videoView.isZoomed
-        val (imgW, imgH) = videoView.imageSize()
+        val zoomed = videoPane.isZoomed
+        val (imgW, imgH) = videoPane.imageSize()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 gesture.onDown(event.x, event.y, event.downTime)
@@ -757,7 +763,7 @@ class ScreenActivity : BaseActivity() {
                     gesture.cancel()
                     panTracking = false
                     twoFinger = true
-                    twoBaseZoom = videoView.zoomFactor
+                    twoBaseZoom = videoPane.zoomFactor
                     twoTracker.begin(event.getX(0), event.getY(0), event.getX(1), event.getY(1))
                 }
                 return true
@@ -773,7 +779,7 @@ class ScreenActivity : BaseActivity() {
                             // 手动锚定缩放：手势开始时的画面 zoom × 指距比例，锚点=双指中点
                             val midX = (event.getX(0) + event.getX(1)) / 2f
                             val midY = (event.getY(0) + event.getY(1)) / 2f
-                            videoView.applyZoom((twoBaseZoom * twoTracker.spanRatio()).toFloat(), midX, midY)
+                            videoPane.applyZoom((twoBaseZoom * twoTracker.spanRatio()).toFloat(), midX, midY)
                             syncResetButton()
                         }
                         TwoFingerTracker.Mode.SCROLL -> {
@@ -791,7 +797,7 @@ class ScreenActivity : BaseActivity() {
                 if (zoomed) {
                     // 缩放态拖动 = 平移画面（本地），不发 Mac；手势序列照常推进（保留长按右键判定）
                     gesture.onMove(event.x, event.y, event.eventTime)
-                    if (panTracking) videoView.panBy(event.x - panLastX, event.y - panLastY)
+                    if (panTracking) videoPane.panBy(event.x - panLastX, event.y - panLastY)
                     panLastX = event.x
                     panLastY = event.y
                     return true
@@ -852,16 +858,16 @@ class ScreenActivity : BaseActivity() {
     private var panLastX = 0f
     private var panLastY = 0f
 
-    private fun width(): Int = videoView.width
-    private fun height(): Int = videoView.height
+    private fun width(): Int = videoPane.width
+    private fun height(): Int = videoPane.height
 
     /** 按（是否缩放态）映射坐标并发送鼠标指令；coerce=true 时图外触点钳到图像边缘。 */
     private fun sendMouseMapped(action: String, x: Float, y: Float,
                                 zoomed: Boolean, imgW: Int, imgH: Int, coerce: Boolean = false) {
         val mapped = if (zoomed) {
-            val (panX, panY) = videoView.panOffset
+            val (panX, panY) = videoPane.panOffset
             MouseMapper.normalizedZoomed(width(), height(), imgW, imgH,
-                videoView.zoomFactor.toDouble(), panX.toDouble(), panY.toDouble(),
+                videoPane.zoomFactor.toDouble(), panX.toDouble(), panY.toDouble(),
                 x, y, coerce)
         } else {
             MouseMapper.normalized(width(), height(), imgW, imgH, x, y, coerce)

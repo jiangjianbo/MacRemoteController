@@ -25,6 +25,10 @@
 - `logs/`：运行期产物（日志、pid、agent-info.json），不进版本库。
 - `task.md`：唯一任务清单。**做任务前从这里取，做完打勾。**
 - `操作日志.md`：**每完成一个任务，尾部追加一条日志**（时间、任务、做了什么、测试结果）。
+- `docs/`：设计文档体系（入口 `docs/overview.md`，按 `docs/文档规范.md` 自相似结构组织：
+  system 级 + mac-agent/android-client/ios-client 三个 subsystems 级）。
+  **协议、安全、会话等设计事实以 docs 为权威**，新增/修改跨端机制时先改 docs 再动代码；
+  README 只保留使用说明与人工验证清单。
 
 ## 2. 核心策略：优先使用操作系统内置能力
 
@@ -32,8 +36,9 @@
 
 | 能力 | macOS 方案（内置） | Android 方案（内置/平台标准） |
 |---|---|---|
-| 屏幕捕获 | CoreGraphics（CGDisplayCreateImage 快照流；10.15+ 有 CGPreflightScreenCaptureAccess 权限预检） | 不适用（看的是 Mac 画面） |
-| 图片编码 | NSBitmapImageRep → JPEG | BitmapFactory 解码 |
+| 屏幕捕获 | CoreGraphics（CGDisplayStream 事件驱动：画面变化才推 IOSurface，静止零轮询；10.15+ 有 CGPreflightScreenCaptureAccess 权限预检） | 不适用（看的是 Mac 画面） |
+| 视频编码 | VideoToolbox 硬件 H.264（VTCompressionSession，IOSurface 零拷贝，输出 Annex-B） | MediaCodec 硬解到 Surface 直渲 |
+| 图片编码 | NSBitmapImageRep → JPEG（仅 Mock 捕获源） | BitmapFactory 解码（JPEG 通道） |
 | 鼠标/键盘注入 | CGEvent（post 到 cghidEventTap，需辅助功能权限） | 不适用 |
 | 窗口列表/激活 | CGWindowListCopyWindowInfo + NSRunningApplication/AXRaise | 不适用 |
 | 服务发现 | NWListener 自带 Bonjour（`_macscreen._tcp`） | NsdManager |
@@ -63,7 +68,7 @@
 ```
 偏移  长度  内容
 0    2     magic 'M''S' (0x4D 0x53)
-2    1     kind: 0x01=JSON 控制, 0x02=JPEG 视频帧
+2    1     kind: 0x01=JSON 控制, 0x02=JPEG 视频帧(Mock 捕获源), 0x03=H.264 Annex-B 访问单元(真实捕获源)
 3    1     flags 保留 (0)
 4    4     payload 长度 (uint32 小端)
 8    N     payload
@@ -97,10 +102,13 @@ Mac→手机：`hello-ack{ok,protocol,serverName,mock,deviceToken?,macModel?,apk
 版本生成 sidecar 文件，T46 手机端据此比较版本提示下载安装，老客户端无这些字段)、`error{code,message}`、`pong`、
 `status{...}`、`windows{list:[{id,title,appName,x,y,w,h,onScreen}]}`、
 `screen-info{width,height,pixelWidth,pixelHeight,fps,quality,maxWidth,mock}`、
-`capture-state{enabled,permission,mock}`、`ok{action,echo?}`。
+`capture-state{enabled,permission,mock}`、`ok{action,echo?}`、`heartbeat`（T64：保活不再
+靠 1fps 心跳视频帧——事件驱动捕获静止画面无帧——改为注册表对订阅会话每 15s 广播
+heartbeat JSON 控制帧并刷新看门狗；老客户端按 unknown op 安全忽略，其 15s ping 仍喂 Mac）。
 
 安全：连接建立后 5 秒内必须通过 `hello` 鉴权（token 为 32 位 hex，由 Mac 端生成，QR 下发）；
-仅允许同网段/回环连接（见 `LANGuard`），公网地址一律拒绝；45 秒无消息断开。
+仅允许同网段/回环连接（见 `LANGuard`），公网地址一律拒绝；45 秒无消息断开
+（Mac 端对订阅会话的 15s heartbeat 控制帧喂看门狗，T64）。
 设备信任（T43）：配对即信任并登记到设备目录；电脑端为每台手机保存上次令牌与生效时间。
 直连授权 = 双要素（deviceId + 上次令牌成对匹配，单纯 id 无论信任与否都不能直连）；
 非信任设备令牌有效期 8 小时（直连成功自动续期），过期后直连被拒，须重新扫码恢复；

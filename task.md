@@ -224,3 +224,29 @@
       主题与动态取色，硬编码颜色全部改主题属性；语音识别语言跟随当前界面语言；
       core 连接错误/关闭原因改结构化码供手机端本地化；语言/深色下拉按基准位比较
       修复吞掉首次选择的问题；API 29 模拟器中/英 × 亮/暗全矩阵验证 + 真实连接投屏通过。
+
+## 阶段七：文档体系
+- [x] T63 文档重构：按 docs/文档规范.md（自相似结构文档体系）重构设计文档——建立 docs/overview.md
+      设计入口与 system/{overview,design,details} 系统级文档、subsystems/{mac-agent,android-client,
+      ios-client} 三端设计单元；docs/voice-adapter-design.md 迁入 android-client details/；
+      README 协议摘要/语音长段落等设计事实收敛至 docs 并改为引用；交付序列（task.md/task-history/
+      操作日志）保持与设计树分离不动。
+      补充（用户反馈）：新增 docs/system/details/interaction.md 两端交互设计（配对连接/手势映射/
+      文字/语音/文件分发交互契约 + 五条 UI 控制点），overview/design/系统概览导航三处同步，
+      README 人工验证清单标注设计依据。
+      补充 2（用户反馈）：interaction.md 新增 §9 各端页面框架与线框图——三端页面清单与跳转
+      总览、Mac 菜单栏+三窗口（配对/下载/设备表）、Android 四页面+查看/多行双模式+叠加层、
+      iOS 四页面，全部按代码实测结构绘制（含 iOS 与 Android 内容差异注记）。
+
+## 阶段八：性能
+- [x] T64 视频管线降耗重构（目标：单手机连接时 Mac 端 CPU 静止≈0%、活动 1~3%）：
+      ①真实捕获改 CGDisplayStream 事件驱动（系统仅在画面变化时推 IOSurface，静止零轮询），
+      fps 语义变「速率上限」（令牌桶限速），删除轮询快照 CGSnapshotFrameSource 与帧去重闸门；
+      ②编码改 VideoToolbox 硬件 H.264（IOSurface 零拷贝入编码器，输出 Annex-B，
+      IDR 帧内嵌 SPS/PPS，quality→码率映射，缩放由捕获/编码器硬件完成，删除 CPU 缩放
+      与 NSBitmapImageRep JPEG 编码）；协议新增 kind 0x03=H.264 访问单元（Mock 源仍产
+      JPEG 0x02 供 e2e/无权限降级）；③心跳语义迁移：静止画面不再有视频帧，注册表对
+      订阅会话每 15s 广播 heartbeat 控制帧并刷新看门狗（替代 1fps 心跳 JPEG 帧）；
+      ④Android 端 MediaCodec 硬解（TextureView+Surface，SPS 变更自动重建解码器，
+      VideoPane 统一 JPEG/H.264 双通道与缩放平移）+ core 协议 0x03/Annex-B 解析单测；
+      ⑤PhoneSimulator/iOS MacClient 识别 0x03。全部单测（swift/:core/iOS）+ e2e 通过。

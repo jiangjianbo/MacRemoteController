@@ -75,4 +75,15 @@ class ProtocolTest {
         assertEquals(ProtocolFrame.Kind.JPEG, header.kind)
         assertEquals(3, header.length)
     }
+
+    @Test
+    fun h264FrameRoundtrip() {
+        val au = byteArrayOf(0, 0, 0, 1, 0x67, 0x42, 0xC0.toByte(), 0, 0, 0, 1, 0x65, 0x11)
+        val frame = ProtocolFrame.h264(au)
+        assertEquals(ProtocolFrame.Kind.H264, frame.kind)
+        assertEquals(0x03, frame.kind.value, "H.264 kind 应为 0x03（与 Mac 端对齐）")
+        val decoder = FrameDecoder()
+        val frames = decoder.feed(frame.encoded())
+        assertEquals(listOf(frame), frames)
+    }
 }

@@ -60,8 +60,9 @@
     <string name="voice_listening">正在聆听…</string>
     <string name="voice_overlay_hint">点击任意位置结束，文字插入光标处</string>
     <!-- T61 界面式识别倒计时引导：引擎弹窗弹出后在页面顶部数 3→1，数到 0 就停 -->
-    <string name="voice_countdown_speak_fmt">🎙 请说话 %1$d</string>
-    <string name="voice_countdown_stop">✋ 停，等待结果…</string>
+    <string name="voice_countdown_label">🎙 请说话</string>
+    <string name="voice_countdown_stop">✋ 停</string>
+    <string name="voice_countdown_stop_hint">等待结果…</string>
     <string name="voice_overlay_hint_activity">数到 0 就停顿，等弹窗自动关闭；点这里可取消</string>
     <string name="voice_too_short">录音太短，点话筒后请正常说话</string>
     <string name="mic_permission_needed">需要麦克风权限才能语音输入</string>

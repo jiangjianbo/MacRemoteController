@@ -71,3 +71,11 @@
       「检测模型」按钮探测 /v1/models 填充模型下拉；投屏页与设置页测试按钮同路径
       录音→WAV→本地大模型转写；官方 Gallery / 其他 OpenAI 兼容本地服务（Ollama 等）
       一律走同一适配器配置。
+- [x] T60（提交见当日日志）界面式语音识别 + 空结果区分截断：XIAOMI 适配器优先走
+      ActivityVoiceRecognizer——透明 SpeechActivityProxy 跳拉起引擎自带 RECOGNIZE_SPEECH
+      Activity（如 MiBrain .asr.AsrActivity）代收结果，绕过 HyperOS「引擎前台才放行麦克风」
+      检查；引擎无界面入口时回退服务式 XiaomiVoiceRecognizer（绑定链收敛为
+      preferredEnginePkg：小米系引擎 → 系统登记默认服务）；空结果区分「没说话」与
+      「说太久被引擎 5 秒上限截断」（lastOutcome=LIKELY_TRUNCATED 时投屏页/设置页
+      给针对性提示）；manifest 补 RECOGNIZE_SPEECH queries 与跳板 Activity 声明；
+      versionCode 15（1.12-t60），dist APK+sidecar 已同步。

@@ -563,7 +563,9 @@ class SettingsActivity : Activity() {
         cancelTestFailsafe()
         testRecording = false
         val ok = text.isNotBlank()
-        AppLog.i("VoiceTest", if (ok) "测试成功：$text" else "测试结束：无识别结果")
+        // 空结果时区分「没说话」与「说太久被引擎 5 秒上限截断」（仅界面式识别能判定）
+        val outcome = (testRecognizer as? ActivityVoiceRecognizer)?.lastOutcome
+        AppLog.i("VoiceTest", if (ok) "测试成功：$text" else "测试结束：无识别结果 outcome=$outcome")
         resetTestUi()
         if (isFinishing) return
         val dialog = if (ok) {
@@ -575,7 +577,11 @@ class SettingsActivity : Activity() {
         } else {
             AlertDialog.Builder(this)
                 .setTitle(getString(R.string.test_fail_title))
-                .setMessage(getString(R.string.test_fail_msg))
+                .setMessage(if (outcome == ActivityVoiceOutcome.LIKELY_TRUNCATED) {
+                    getString(R.string.test_fail_truncated_msg, 5)
+                } else {
+                    getString(R.string.test_fail_msg)
+                })
                 .setPositiveButton(getString(R.string.action_ok), null)
                 .create()
         }

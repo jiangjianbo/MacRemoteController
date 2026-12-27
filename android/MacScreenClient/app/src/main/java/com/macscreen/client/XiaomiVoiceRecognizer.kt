@@ -1,10 +1,8 @@
 package com.macscreen.client
 
 import android.app.Activity
-import android.content.ComponentName
-import android.provider.Settings
+import android.content.Context
 import android.speech.SpeechRecognizer
-import android.util.Log
 
 /**
  * 小米语音适配器（T52）：MIUI/HyperOS 默认识别服务是自研 MiBrain
@@ -38,9 +36,10 @@ class XiaomiVoiceRecognizer(
                 AppLog.w(TAG, "按指定引擎绑定失败（$cn）：${e.message}")
             }
         }
-        // ② 优先绑小米系引擎（MiBrain）：装了谷歌框架后系统默认识别服务可能被切成
+        // ② 优先绑小米系引擎（MiBrain），没有则系统登记的默认识别服务按包名直接绑定
+        //    （绕开 isRecognitionAvailable 误判）：装了谷歌框架后系统默认可能被切成
         //    Google（无中文离线包 → 报「不支持中文」），小米设备上 MiBrain 才是对的选择
-        findXiaomiEngine()?.let { pkg ->
+        preferredEnginePkg(activity)?.let { pkg ->
             VoiceEngines.resolve(activity, pkg)?.let { cn ->
                 try {
                     AppLog.i(TAG, "优先绑定小米系引擎：$cn")
@@ -48,22 +47,6 @@ class XiaomiVoiceRecognizer(
                     return SpeechRecognizer.createSpeechRecognizer(activity, cn)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "按小米系引擎绑定失败（$cn）：${e.message}")
-                }
-            }
-        }
-        // ③ 系统登记的默认识别服务按组件名直接绑定（绕开 isRecognitionAvailable 误判）
-        val flat = runCatching {
-            Settings.Secure.getString(activity.contentResolver, VOICE_RECOGNITION_SERVICE_KEY)
-        }.getOrNull()
-        if (!flat.isNullOrBlank()) {
-            val cn = ComponentName.unflattenFromString(flat)
-            if (cn != null) {
-                try {
-                    AppLog.i(TAG, "绑定系统默认识别服务：$flat")
-                boundEnginePkg = cn.packageName
-                    return SpeechRecognizer.createSpeechRecognizer(activity, cn)
-                } catch (e: Exception) {
-                    AppLog.w(TAG, "按组件绑定识别服务失败（$flat）：${e.message}，回退默认创建")
                 }
             }
         }
@@ -79,22 +62,23 @@ class XiaomiVoiceRecognizer(
         }
     }
 
-    /** 本机已注册的小米系识别引擎包名（com.xiaomi.mibrain.speech 等）；默认引擎优先。 */
-    private fun findXiaomiEngine(): String? {
-        val engines = VoiceEngines.list(activity).filter {
-            it.enabled && (it.pkg.contains("xiaomi") || it.pkg.contains("miui"))
-        }
-        val chosen = (engines.firstOrNull { it.isDefault } ?: engines.firstOrNull())?.pkg
-        AppLog.i(TAG, "小米系引擎${if (chosen != null) "选中：$chosen" else "未检出"}（候选 ${engines.size} 个）")
-        return chosen
-    }
-
     override fun languageTag(): String = "zh-CN"
 
     override fun preferOffline(): Boolean = false
 
     companion object {
-        /** Settings.Secure 键（framework 隐藏常量，按字面量传递）。 */
-        private const val VOICE_RECOGNITION_SERVICE_KEY = "voice_recognition_service"
+        /**
+         * 小米设备应优先使用的引擎包（服务式 ②③ 步 / 界面式共用）：
+         * 本机已注册的小米系识别引擎（com.xiaomi.mibrain.speech 等，系统默认优先）
+         * → 都没有则系统登记的默认识别服务；仍无返回 null。
+         */
+        fun preferredEnginePkg(context: Context): String? {
+            val engines = VoiceEngines.list(context).filter {
+                it.enabled && (it.pkg.contains("xiaomi") || it.pkg.contains("miui"))
+            }
+            val chosen = (engines.firstOrNull { it.isDefault } ?: engines.firstOrNull())?.pkg
+            AppLog.i(TAG, "小米系引擎${if (chosen != null) "选中：$chosen" else "未检出"}（候选 ${engines.size} 个）")
+            return chosen ?: VoiceEngines.defaultPkg(context)?.takeIf { it.isNotBlank() }
+        }
     }
 }

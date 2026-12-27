@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.11-t59"   // T59 本地大模型 API 语音模式（OpenAI 兼容本地端点 + 模型探测）；设置→应用 可核对
+        versionCode = 15
+        versionName = "1.12-t60"   // T60 界面式语音识别（绕过 HyperOS 引擎前台麦克风检查）+ 空结果区分「说太久被截断」；设置→应用 可核对
     }
 
     compileOptions {

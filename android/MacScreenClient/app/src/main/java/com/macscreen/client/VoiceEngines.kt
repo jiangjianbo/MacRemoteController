@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.speech.RecognitionService
+import android.speech.RecognizerIntent
 
 /**
  * 语音识别服务发现（T53）：本机 RecognitionService 提供者清单、组件解析与权限跳转。
@@ -21,7 +22,8 @@ object VoiceEngines {
         val isDefault: Boolean, // 是否系统默认（voice_recognition_service 登记者）
     )
 
-    private fun defaultPkg(context: Context): String? =
+    /** 系统登记的默认识别服务包名（voice_recognition_service）；未设置返回 null。 */
+    fun defaultPkg(context: Context): String? =
         runCatching {
             Settings.Secure.getString(context.contentResolver, "voice_recognition_service")
         }.getOrNull()?.substringBefore('/')?.takeIf { it.isNotBlank() }
@@ -54,6 +56,24 @@ object VoiceEngines {
             context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
         }.getOrNull().orEmpty().firstOrNull { it.serviceInfo?.packageName == pkg } ?: return null
         val name = ri.serviceInfo?.name ?: return null
+        return ComponentName(pkg, name)
+    }
+
+    /**
+     * 解析指定包名下处理 RECOGNIZE_SPEECH 的界面组件（T60 界面式识别入口，
+     * 如 MiBrain 的 .asr.AsrActivity）；包名为空 / 未注册 / 组件不可用返回 null。
+     * 依赖 Manifest <queries> 声明 android.speech.action.RECOGNIZE_SPEECH。
+     */
+    fun resolveActivity(context: Context, pkg: String): ComponentName? {
+        if (pkg.isBlank()) return null
+        val list = runCatching {
+            context.packageManager.queryIntentActivities(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0)
+        }.getOrNull().orEmpty()
+        val ri = list.firstOrNull {
+            val info = it.activityInfo
+            info != null && info.packageName == pkg && info.enabled && info.exported
+        } ?: return null
+        val name = ri.activityInfo?.name ?: return null
         return ComponentName(pkg, name)
     }
 

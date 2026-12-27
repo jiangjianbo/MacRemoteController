@@ -15,8 +15,13 @@ object VoiceRecognizerFactory {
         activity: Activity,
         kind: VoiceAdapterKind,
         config: SpeechRecognitionConfig = SpeechRecognitionConfig(),
+    /**
+     * XIAOMI：T60 起优先走界面式识别（引擎 Activity 在前台才能过 HyperOS 的麦克风检查），
+     * 引擎没有界面入口时回退服务式；GENERIC：标准 SpeechRecognizer 路径。
+     */
     ): VoiceRecognizer = when (kind) {
-        VoiceAdapterKind.XIAOMI -> XiaomiVoiceRecognizer(activity, config)
+        VoiceAdapterKind.XIAOMI ->
+            ActivityVoiceRecognizer.tryCreate(activity, config) ?: XiaomiVoiceRecognizer(activity, config)
         VoiceAdapterKind.GENERIC -> SystemVoiceRecognizer(activity, config)
     }
 }

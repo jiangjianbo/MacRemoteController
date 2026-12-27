@@ -67,6 +67,7 @@
     <string name="cloud_not_configured">Cloud transcription not configured: fill the API URL in "Voice &amp; advanced settings", or switch to on-device</string>
     <string name="cloud_fail_fmt">Cloud transcription failed: %1$s</string>
     <string name="no_voice_result">No speech recognized — try again</string>
+    <string name="voice_truncated_hint">Cut off by the system speech engine\'s 5-second limit — speak a shorter phrase and pause when done</string>
     <string name="voice_no_result_fallback">Recognition returned nothing (vendor service may be unavailable); consider cloud transcription</string>
     <string name="recognizer_create_fail_fmt">Cannot create recognizer (%1$s). Use cloud transcription</string>
     <string name="local_no_service">No speech-recognition service on this device. Install Google "Speech Recognition &amp; Synthesis" or switch to cloud</string>
@@ -100,7 +101,7 @@
     <string name="llm_model_auto">Auto (detect at use)</string>
     <string name="llm_not_configured">Local LLM server URL not configured</string>
     <!-- T53：内置语音识别 + 引擎/模型选择 + 麦克风权限引导 -->
-    <string name="engine_builtin_fmt">Built-in speech recognition (%1$s engine)</string>
+    <string name="engine_builtin_fmt">Built-in speech recognition (%1$s)</string>
     <string name="engine_label_default">system</string>
     <string name="engine_system_default">System default engine</string>
     <string name="engine_default_tag">\u0020(default)</string>
@@ -126,7 +127,8 @@
     <string name="test_ok_title">Recognition succeeded</string>
     <string name="test_ok_fmt">Recognized: %1$s</string>
     <string name="test_fail_title">No speech recognized</string>
-    <string name="test_fail_msg">Nothing was recognized. The engine may not support the current language, the utterance was too short, or the cloud settings are incorrect — check the toast/error details.</string>
+    <string name="test_fail_msg">Nothing was recognized. Start speaking right after tapping: keep a phrase under 4 seconds, then pause and wait for the dialog to close. The engine may also not support the current language — check the toast/error details.</string>
+    <string name="test_fail_truncated_msg">Nothing was recognized after about %1$d seconds of listening: the system speech engine caps each session at 5 seconds and cuts off continuous speech. Speak a shorter phrase and pause when done.</string>
     <string name="test_timeout">Timed out waiting for a recognition result</string>
     <string name="hint_api_url">API URL (e.g. https://api.openai.com/v1/audio/transcriptions)</string>
     <string name="hint_api_key">API key (optional)</string>

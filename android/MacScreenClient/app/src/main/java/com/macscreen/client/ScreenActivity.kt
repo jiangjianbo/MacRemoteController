@@ -1215,10 +1215,13 @@ class ScreenActivity : Activity() {
         syncVoiceButtons()
         setVoiceOverlay(false)
         cancelVoiceFailsafe()
+        // 空结果时区分「没说话」与「说太久被引擎截断」（仅界面式识别能判定），要在 destroy 前读
+        val truncated = (voiceRecognizer as? ActivityVoiceRecognizer)?.lastOutcome ==
+            ActivityVoiceOutcome.LIKELY_TRUNCATED
         voiceRecognizer?.destroy()
         voiceRecognizer = null
         if (text.isBlank()) {
-            toastMsg(getString(R.string.no_voice_result))
+            toastMsg(getString(if (truncated) R.string.voice_truncated_hint else R.string.no_voice_result))
             return
         }
         insertAtCursor(activeEditor(), text)

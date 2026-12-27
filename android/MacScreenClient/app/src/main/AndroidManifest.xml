@@ -16,6 +16,10 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- T60 界面式识别：发现引擎自带的 RECOGNIZE_SPEECH Activity（MiBrain .asr.AsrActivity） -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
     </queries>
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -41,6 +45,11 @@
                   android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".QRScanActivity" android:exported="false" />
+        <!-- T60：界面式识别跳板，透明无 UI，只负责拉起引擎识别弹窗并代收结果 -->
+        <activity android:name=".SpeechActivityProxy" android:exported="false"
+                  android:excludeFromRecents="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|density|uiMode"
+                  android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- T46：API 26~28 用 FileProvider 把下载到公共 Downloads 的 APK 共享给系统安装器（29+ 用 MediaStore URI 无需） -->
         <provider android:name="androidx.core.content.FileProvider"

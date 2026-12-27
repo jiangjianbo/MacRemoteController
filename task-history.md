@@ -239,3 +239,8 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       修复：h264View init 即保持 VISIBLE（未激活时被上层 jpegView 黑底+提示盖住，视觉不变）；
       另加防御分支：surface 未就绪时缓存最新 AU、强制转可见、surface 回调补交并打一次性日志。
       versionCode 22（1.19-t72）。
+- [x] T73 修复真机画面严重变形：TextureView 先拉伸铺满视图再套矩阵，均匀 scale 变形——
+      改为 H264Display 按轴撤销预拉伸，显示与触控同模型（单测交叉验证钉死）。
+- [x] T74 测试保障重构：H264Display/SurfaceFrameGate/CursorLogFile 下沉 core + 18 项单测
+      （T73 回归断言、T72 丢帧防线、T71 崩溃补报、UTF-8 边界、轮转）；T70 平台契约固化
+      docs video-display.md。

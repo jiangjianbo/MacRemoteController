@@ -287,3 +287,12 @@
       修复：h264View init 即保持 VISIBLE（未激活时被上层 jpegView 黑底+提示盖住，视觉不变）；
       另加防御分支：surface 未就绪时缓存最新 AU、强制转可见、surface 回调补交并打一次性日志。
       versionCode 22（1.19-t72）。
+- [x] T73 修复真机画面严重变形（「顶部压到上三分之一、横向压缩看不清、底部溢出」）：
+      TextureView 先把解码缓冲拉伸铺满视图、再套 transform 矩阵——均匀 scale 在宽高比不一致
+      的视图上纵向爆拉/横向压扁。改为按轴撤销预拉伸（scaleX=scale*bufW/viewW），显示模型与
+      MouseMapper 触控逆映射严格同一模型。
+- [x] T74 测试保障重构（用户要求 TDD：每个已发现的问题都要单测钉死）：T73 几何抽 core
+      H264Display、T72 surface 门控抽 core SurfaceFrameGate、T71 游标/轮转/UTF-8 抽 core
+      CursorLogFile（AppLog 委托），新增 18 项单测含 T73 回归断言与触控映射往返交叉验证、
+      T72 丢帧防线、T71 崩溃补报场景；T70 为纯 View 平台行为（无纯逻辑可测），契约固化
+      docs/system/subsystems/android-client/details/video-display.md。

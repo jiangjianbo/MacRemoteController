@@ -15,7 +15,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.macscreen.core.H264Au
+import com.macscreen.core.H264Display
 import com.macscreen.core.MouseMapper
+import com.macscreen.core.SurfaceFrameGate
 
 /**
  * 投屏画面容器（T64）：JPEG（Mock 捕获）与 H.264（真实捕获，MediaCodec 硬解
@@ -42,8 +44,8 @@ class VideoPane(context: Context) : FrameLayout(context) {
     private var decoder: H264VideoDecoder? = null
     private var h264Surface: Surface? = null
 
-    /** Surface 就绪前收到的最新 AU（T72 防御：surface 回调里补交，通常含 SPS 可直接起解码器）。 */
-    private var pendingAu: ByteArray? = null
+    /** surface 门控（T72）：就绪前缓存最新 AU 不丢帧，就绪后补交。 */
+    private val surfaceGate = SurfaceFrameGate()
     @Volatile private var warnedNoSurface = false
 
     private val lock = Object()
@@ -63,16 +65,12 @@ class VideoPane(context: Context) : FrameLayout(context) {
 
     private val surfaceListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-            val queued: ByteArray?
-            synchronized(lock) {
-                h264Surface = Surface(st)
-                queued = pendingAu
-                pendingAu = null
-            }
+            synchronized(lock) { h264Surface = Surface(st) }
+            surfaceGate.onSurfaceReady()
             applyH264Transform()
             // 补交 surface 就绪前缓存的首批帧（T72：不可见/未绘制的 TextureView 没有
             // SurfaceTexture，帧会被无声丢弃——真机「等待画面」的根因）
-            queued?.let { onH264Frame(it) }
+            surfaceGate.takePending()?.let { onH264Frame(it) }
         }
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
             applyH264Transform()
@@ -84,6 +82,7 @@ class VideoPane(context: Context) : FrameLayout(context) {
                 h264Surface?.release()
                 h264Surface = null
             }
+            surfaceGate.onSurfaceLost()
             st.release()
             return true
         }
@@ -145,9 +144,10 @@ class VideoPane(context: Context) : FrameLayout(context) {
         if (d == null || d.failed) {
             val surface = synchronized(lock) { h264Surface }
             if (surface == null) {
-                // T72 防御：正常路径 init 即可见、surface 先于订阅就绪；走到这里说明异常时序。
-                // 缓存最新 AU 并强制转可见（触发 SurfaceTexture 创建），surface 回调里补交。
-                synchronized(lock) { pendingAu = au }
+                // T72 防御（SurfaceFrameGate 缓存，surface 回调补交）：正常路径 init 即可见、
+                // surface 先于订阅就绪；走到这里说明异常时序，强制转可见（触发 SurfaceTexture
+                // 创建）并缓存最新 AU，任何帧不得无声丢弃。
+                surfaceGate.offer(au)
                 if (!warnedNoSurface) {
                     warnedNoSurface = true
                     AppLog.i("H264", "Surface 未就绪：转可见并缓存最新 AU 待补交")
@@ -194,12 +194,13 @@ class VideoPane(context: Context) : FrameLayout(context) {
         val (bw, bh) = synchronized(lock) { h264BufW to h264BufH }
         if (bw < 2 || bh < 2 || h264View.width == 0 || h264View.height == 0) return
         val (z, px, py) = synchronized(lock) { Triple(zoom, panX, panY) }
-        val fit = minOf(h264View.width.toFloat() / bw, h264View.height.toFloat() / bh)
-        val scale = fit * z
+        // T73：TextureView 先把缓冲拉伸铺满视图再套矩阵，参数由 H264Display 按轴撤销
+        // 预拉伸计算（单测含与 MouseMapper 触控映射的往返交叉验证）
+        val args = H264Display.transformArgs(h264View.width, h264View.height, bw, bh,
+            z.toDouble(), px.toDouble(), py.toDouble()) ?: return
         val m = Matrix()
-        m.setScale(scale, scale)
-        m.postTranslate((h264View.width - bw * scale) / 2f + px,
-                        (h264View.height - bh * scale) / 2f + py)
+        m.setScale(args[0], args[1])
+        m.postTranslate(args[2], args[3])
         h264View.setTransform(m)
     }
 

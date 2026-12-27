@@ -308,3 +308,14 @@ T58「引擎缺麦克风权限」引导在本机无效的原因——引擎权�
   自动关闭；点这里可取消」）与 `SettingsActivity.startLocalTest`（测试按钮）；只对
   `ActivityVoiceRecognizer` 生效，服务式/云端/本地大模型路径不变（仍是点按结束）。
 - 仍是单段 ≤3 秒的短指令体验；长听写请用云端/本地大模型模式，或后续做「分段连续听写」。
+
+## 14. T62 增量：识别语言跟随界面语言（1.14-t62）
+
+T53 的「语言跟随系统语言」升级为「跟随**当前界面语言**」：界面语言被手动指定（或跟随系统）后，
+识别语言与之同步——core 新增 `SpeechLanguage`（`tagFor(mode)`/`iso`），`SpeechRecognitionConfig`
+增加 uiLocale/unifyChineseToZhCn；BUILTIN 用 `SpeechLanguage.tagFor`（小米适配器中文统一
+zh-CN）、云端转写用 `SpeechLanguage.iso`、本地大模型 prompt 本地化。深色模式与语言切换的
+完整设计见本设计单元 design.md §6（T62），此处只记录语音相关增量。
+
+> 迁移说明：本文件原位于 `docs/voice-adapter-design.md`，2026-12 按 docs/文档规范.md 迁入
+> android-client 设计单元 details/（内容未改写，仅追加本章）。

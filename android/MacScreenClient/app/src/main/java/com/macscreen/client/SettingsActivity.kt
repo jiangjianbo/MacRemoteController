@@ -376,8 +376,8 @@ class SettingsActivity : BaseActivity() {
                 val mode = modes.getOrNull(position) ?: return
                 if (mode != AppLocale.currentNight(this@SettingsActivity)) {
                     AppLocale.setNight(this@SettingsActivity, mode)
-                    // API 31+ 由系统应用夜间模式并自动重建页面；更低版本这里手动重建
-                    if (Build.VERSION.SDK_INT < 31) recreate()
+                    // 深色渲染全版本由应用自身覆盖（见 AppLocale.wrap），切换后这里手动重建
+                    recreate()
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}

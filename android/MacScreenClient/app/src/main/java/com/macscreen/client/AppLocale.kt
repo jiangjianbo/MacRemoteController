@@ -19,8 +19,10 @@ import java.util.Locale
  *    与「系统设置 → 应用语言」互通），本类只读不存；
  *  - API 26~32：存 SharedPreferences，在 attachBaseContext 用 createConfigurationContext 覆盖
  *    locale；栈里未重建的页面回到前台时按 [signature] 的变化自行重建（见 [BaseActivity]）。
- * 深色模式同理：默认跟随系统；手动指定后 API 31+ 走 [UiModeManager.setApplicationNightMode]
- * （系统没有对应的读接口，偏好值同时留档用于回显），更低版本同样经 attachBaseContext 覆盖 uiMode。
+ * 深色模式：默认跟随系统；手动指定后全版本经 attachBaseContext 覆盖 uiMode（走
+ * values/values-night 主题资源限定符），API 31+ 同时同步系统 per-app 状态清除残留
+ * （部分厂商 ROM 不响应系统设置，渲染统一由本应用控制）；跟随系统时系统亮暗切换由
+ * Activity 重建自然生效。
  *
  * 语音识别语言随界面语言走，取 [effective]（见 SpeechLanguage）。
  */
@@ -87,8 +89,9 @@ object AppLocale {
                NIGHT_YES to context.getString(R.string.night_dark))
 
     /**
-     * 切换深色模式。API 31+ 由系统应用并重建页面；更低版本调用方需 recreate 当前页，
-     * 其余页面回到前台时自动重建。
+     * 切换深色模式。实际渲染由 [wrap] 按 prefs 覆盖（见其注释），调用方需 recreate 当前页，
+     * 其余页面回到前台时自动重建；API 31+ 仍同步系统 per-app 状态——清除之前经
+     * setApplicationNightMode 留下的系统侧残留（部分 ROM 侧不生效，但值会持久化）。
      */
     fun setNight(context: Context, mode: Int) {
         val normalized = mode.coerceIn(NIGHT_AUTO, NIGHT_YES)
@@ -100,20 +103,22 @@ object AppLocale {
 
     /**
      * attachBaseContext 用：按手动偏好覆盖 base 的语言 / 深色模式，返回可直接使用的 Context。
-     * 系统已接管的部分（API 33+ 语言、API 31+ 深色模式）与「跟随系统」时原样返回。
+     * 语言：API 33+ 由系统接管，此处只处理更低版本；深色模式：全版本都由本应用覆盖——
+     * UiModeManager.setApplicationNightMode 在部分厂商 ROM（HyperOS 等）上不生效也不重建页面，
+     * 统一以 prefs + uiMode 资源限定符（values/values-night 主题）控制，行为跨 ROM 一致；
+     * 「跟随系统」时不覆盖，系统亮暗切换由 Activity 重建自然生效。
      */
     fun wrap(base: Context): Context {
         val language = if (Build.VERSION.SDK_INT < 33) languageOverride(base) else null
-        val night = if (Build.VERSION.SDK_INT < 31) {
-            currentNight(base).takeIf { it != NIGHT_AUTO }
-        } else {
-            null
-        }
+        val night = currentNight(base).takeIf { it != NIGHT_AUTO }
         if (language == null && night == null) return base
         val config = Configuration(base.resources.configuration)
         if (language != null) config.setLocale(language)
         if (night != null) {
-            config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+            // UiModeManager 的值制(0/1/2)与 Configuration 的夜间位(0x10/0x20)不同，需映射
+            val mask = if (night == NIGHT_YES) Configuration.UI_MODE_NIGHT_YES
+                       else Configuration.UI_MODE_NIGHT_NO
+            config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mask
         }
         return base.createConfigurationContext(config)
     }

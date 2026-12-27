@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T62：深色模式（uiMode 为 night 时资源限定符命中的深色主题变体）。 -->
+<resources>
+    <style name="AppTheme" parent="android:Theme.DeviceDefault.NoActionBar" />
+</resources>

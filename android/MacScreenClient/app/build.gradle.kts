@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.18-t71"   // T70 配对进投屏页闪退修复（TextureView 不支持背景）+ T71 日志持久化补报；树上含并行 T67/T68 UI 改造中间态，其提交时 bump 22；设置→应用 可核对
+        versionCode = 22
+        versionName = "1.19-t72"   // T72 真机「等待画面」修复：TextureView 需可见绘制才有 SurfaceTexture（T64 隐藏缺陷，被 T70 闪退掩盖）；树上含并行 T67/T68 UI 改造中间态，其提交时 bump 23；设置→应用 可核对
     }
 
     compileOptions {

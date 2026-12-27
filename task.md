@@ -280,3 +280,10 @@
 - [ ] T69 全量验证与收尾：:core:test / swift test / iOS CoreLogic 回归全绿；build.sh 全量构建；
       e2e.sh 断言全过；Android 模拟器亮暗 × 中英矩阵 + 左滑删除/即时设置验证（模拟器可用时）；
       iOS 模拟器亮暗双模式目视；dist APK+sidecar 同步；操作日志/task 打勾移历史。
+- [x] T72 修复真机「一直等待画面」（T64 隐藏缺陷，被 T70 闪退掩盖，T70 修复后首次暴露）：
+      TextureView 初始 INVISIBLE → 不可见视图不绘制 → SurfaceTexture 永不创建（onSurfaceTextureAvailable
+      不回调）→ h264Surface 恒为 null；而 onH264Frame 在 surface 为空时直接 return，把视图转可见的
+      showH264(true) 永远执行不到——死锁，帧被无声丢弃（Mac 端发送正常、手机无任何错误日志）。
+      修复：h264View init 即保持 VISIBLE（未激活时被上层 jpegView 黑底+提示盖住，视觉不变）；
+      另加防御分支：surface 未就绪时缓存最新 AU、强制转可见、surface 回调补交并打一次性日志。
+      versionCode 22（1.19-t72）。

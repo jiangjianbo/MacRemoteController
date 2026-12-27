@@ -42,6 +42,10 @@ class VideoPane(context: Context) : FrameLayout(context) {
     private var decoder: H264VideoDecoder? = null
     private var h264Surface: Surface? = null
 
+    /** Surface 就绪前收到的最新 AU（T72 防御：surface 回调里补交，通常含 SPS 可直接起解码器）。 */
+    private var pendingAu: ByteArray? = null
+    @Volatile private var warnedNoSurface = false
+
     private val lock = Object()
 
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -59,8 +63,16 @@ class VideoPane(context: Context) : FrameLayout(context) {
 
     private val surfaceListener = object : TextureView.SurfaceTextureListener {
         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-            synchronized(lock) { h264Surface = Surface(st) }
+            val queued: ByteArray?
+            synchronized(lock) {
+                h264Surface = Surface(st)
+                queued = pendingAu
+                pendingAu = null
+            }
             applyH264Transform()
+            // 补交 surface 就绪前缓存的首批帧（T72：不可见/未绘制的 TextureView 没有
+            // SurfaceTexture，帧会被无声丢弃——真机「等待画面」的根因）
+            queued?.let { onH264Frame(it) }
         }
         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
             applyH264Transform()
@@ -94,7 +106,9 @@ class VideoPane(context: Context) : FrameLayout(context) {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addView(jpegView, LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        h264View.visibility = View.INVISIBLE
+        // h264View 保持 VISIBLE（T72）：TextureView 只有被绘制过才有 SurfaceTexture，
+        // 初始 INVISIBLE 会让 surface 永不就绪、解码器永远起不来（真机「等待画面」根因）。
+        // 未激活时它被上层 jpegView（黑底+等待提示）盖住，视觉不变。
     }
 
     // ---- JPEG 通道（Mock 捕获源） ----
@@ -129,7 +143,18 @@ class VideoPane(context: Context) : FrameLayout(context) {
         synchronized(lock) { countFrameLocked() }
         var d = decoder
         if (d == null || d.failed) {
-            val surface = synchronized(lock) { h264Surface } ?: return
+            val surface = synchronized(lock) { h264Surface }
+            if (surface == null) {
+                // T72 防御：正常路径 init 即可见、surface 先于订阅就绪；走到这里说明异常时序。
+                // 缓存最新 AU 并强制转可见（触发 SurfaceTexture 创建），surface 回调里补交。
+                synchronized(lock) { pendingAu = au }
+                if (!warnedNoSurface) {
+                    warnedNoSurface = true
+                    AppLog.i("H264", "Surface 未就绪：转可见并缓存最新 AU 待补交")
+                }
+                post { h264View.visibility = View.VISIBLE }
+                return
+            }
             // 解码器异常后的重建必须等流内参数集；首次启动可直入（首帧自带 SPS）
             if (d != null && !H264Au.hasSps(au)) return
             synchronized(lock) {

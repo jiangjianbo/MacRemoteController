@@ -232,3 +232,10 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       落盘逻辑不变。设计文档 docs/system/subsystems/android-client/details/debug-logging.md
       （权威）。真机验证：两次连接各上报一批（271B/186B），第二批含两次连接之间的
       「连接断开」新日志，补报语义闭环。
+- [x] T72 修复真机「一直等待画面」（T64 隐藏缺陷，被 T70 闪退掩盖，T70 修复后首次暴露）：
+      TextureView 初始 INVISIBLE → 不可见视图不绘制 → SurfaceTexture 永不创建（onSurfaceTextureAvailable
+      不回调）→ h264Surface 恒为 null；而 onH264Frame 在 surface 为空时直接 return，把视图转可见的
+      showH264(true) 永远执行不到——死锁，帧被无声丢弃（Mac 端发送正常、手机无任何错误日志）。
+      修复：h264View init 即保持 VISIBLE（未激活时被上层 jpegView 黑底+提示盖住，视觉不变）；
+      另加防御分支：surface 未就绪时缓存最新 AU、强制转可见、surface 回调补交并打一次性日志。
+      versionCode 22（1.19-t72）。

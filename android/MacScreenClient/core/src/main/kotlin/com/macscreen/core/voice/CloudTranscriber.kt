@@ -8,6 +8,10 @@ interface HttpPoster {
     data class HttpResult(val statusCode: Int, val body: ByteArray, val errorMessage: String? = null)
 
     fun post(url: String, headers: Map<String, String>, contentType: String, body: ByteArray): HttpResult
+
+    /** GET（T59 本地大模型 /v1/models 探测用）；默认不支持，真实实现按需覆写。 */
+    fun get(url: String, headers: Map<String, String>): HttpResult =
+        HttpResult(501, ByteArray(0), "此 HttpPoster 不支持 GET")
 }
 
 /** 云端转写配置。 */

@@ -28,5 +28,7 @@ class VoiceModeTest {
     fun explicitValuesParse() {
         assertEquals(VoiceMode.CLOUD, VoiceMode.fromStored("cloud"))
         assertEquals(VoiceMode.LOCAL_MODEL, VoiceMode.fromStored("localmodel"))
+        // T59：本地大模型 API 模式
+        assertEquals(VoiceMode.LOCAL_LLM, VoiceMode.fromStored("localllm"))
     }
 }

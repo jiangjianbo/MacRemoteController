@@ -27,4 +27,24 @@ class HttpPosterImpl(private val connectTimeoutMs: Int = 10_000,
             conn.disconnect()
         }
     }
+
+    /** GET（T59：本地大模型 /v1/models 探测）；连接失败以 errorMessage 报告而非抛异常。 */
+    override fun get(url: String, headers: Map<String, String>): HttpPoster.HttpResult {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 3000      // 探测是本机/局域网服务，快速失败
+            readTimeout = 5000
+            for ((k, v) in headers) setRequestProperty(k, v)
+        }
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val respBody = stream?.readBytes() ?: ByteArray(0)
+            return HttpPoster.HttpResult(code, respBody)
+        } catch (e: java.io.IOException) {
+            return HttpPoster.HttpResult(0, ByteArray(0), e.message ?: e.javaClass.simpleName)
+        } finally {
+            conn.disconnect()
+        }
+    }
 }

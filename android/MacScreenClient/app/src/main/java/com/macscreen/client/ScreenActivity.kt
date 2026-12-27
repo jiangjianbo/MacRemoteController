@@ -37,6 +37,8 @@ import com.macscreen.core.ServerResponse
 import com.macscreen.core.SocketTransport
 import com.macscreen.core.TwoFingerTracker
 import com.macscreen.core.voice.CloudTranscriber
+import com.macscreen.core.voice.LocalLlmTranscriber
+import com.macscreen.core.voice.LocalLlmTranscriberConfig
 import com.macscreen.core.voice.VoiceAdapterKind
 import com.macscreen.core.voice.VoiceMode
 import com.macscreen.core.voice.VoiceRecognizer
@@ -992,7 +994,8 @@ class ScreenActivity : Activity() {
             }
             return false
         }
-        if (app.settings.voiceMode != VoiceMode.CLOUD) {
+        val mode = app.settings.voiceMode
+        if (mode == VoiceMode.BUILTIN || mode == VoiceMode.LOCAL_MODEL) {
             // T53：诊断门禁仅拦「未指定引擎的通用适配器」——小米适配器与显式指定引擎
             // 都自带按组件绑定的兜底，严格诊断（与 isRecognitionAvailable 同源）会误拦
             if (app.voiceAdapterKind != VoiceAdapterKind.XIAOMI &&
@@ -1006,9 +1009,9 @@ class ScreenActivity : Activity() {
             }
             syncVoiceButtons()
             voiceRecognizer?.destroy()
-            val config = SpeechRecognitionConfig.forMode(app.settings.voiceMode,
+            val config = SpeechRecognitionConfig.forMode(mode,
                 app.settings.builtinEnginePkg, app.settings.localModelTag)
-            AppLog.i("Voice", "启动语音：mode=${app.settings.voiceMode.storageValue} " +
+            AppLog.i("Voice", "启动语音：mode=${mode.storageValue} " +
                 "adapter=${app.voiceAdapterKind.label()} engine=${config.enginePkg.ifBlank { "-" }} " +
                 "lang=${config.languageTag.ifBlank { "-" }}")
             val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind, config)
@@ -1034,9 +1037,14 @@ class ScreenActivity : Activity() {
             setVoiceOverlay(true)
             return true
         }
-        // 云端：转写配置不完整时提前拦截（否则录完才报错，用户以为没反应）
-        if (app.settings.cloudUrl.isBlank()) {
-            toastMsg(getString(R.string.cloud_not_configured))
+        // 云端 / 本地大模型（T59）：转写端点配置不完整时提前拦截（否则录完才报错，用户以为没反应）
+        if (mode == VoiceMode.CLOUD) {
+            if (app.settings.cloudUrl.isBlank()) {
+                toastMsg(getString(R.string.cloud_not_configured))
+                return false
+            }
+        } else if (app.settings.localLlmUrl.isBlank()) {
+            toastMsg(getString(R.string.llm_not_configured))
             return false
         }
         val minBuf = AudioRecord.getMinBufferSize(WavEncoder.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -1078,11 +1086,20 @@ class ScreenActivity : Activity() {
             }
             val wav = WavEncoder.encode(pcm)
             try {
-                val transcriber = CloudTranscriber(app.settings.cloudTranscriberConfig(),
-                                                   com.macscreen.client.HttpPosterImpl())
-                val text = transcriber.transcribe(wav)
+                // 云端走 OpenAI 兼容转写接口；本地大模型（T59）走本机 OpenAI 兼容
+                // chat/completions（模型名空则转写器自动经 /v1/models 探测取首个）
+                val text = if (mode == VoiceMode.CLOUD) {
+                    CloudTranscriber(app.settings.cloudTranscriberConfig(),
+                                     com.macscreen.client.HttpPosterImpl()).transcribe(wav)
+                } else {
+                    LocalLlmTranscriber(
+                        LocalLlmTranscriberConfig(app.settings.localLlmUrl,
+                                                  app.settings.localLlmModel),
+                        com.macscreen.client.HttpPosterImpl()).transcribe(wav)
+                }
                 handler.post { onVoiceResult(text) }
             } catch (e: Exception) {
+                AppLog.w("Voice", "转写失败：mode=${mode.storageValue} ${e.message}")
                 handler.post {
                     toastMsg(getString(R.string.cloud_fail_fmt, e.message))
                     syncVoiceButtons()
@@ -1099,7 +1116,9 @@ class ScreenActivity : Activity() {
         syncVoiceButtons()
         // 误触保护：开始后极快结束录不到有效内容
         if (heldMs < 400) toastMsg(getString(R.string.voice_too_short))
-        if (app.settings.voiceMode != VoiceMode.CLOUD) {
+        val stopMode = app.settings.voiceMode
+        if (stopMode == VoiceMode.BUILTIN || stopMode == VoiceMode.LOCAL_MODEL) {
+            // 云端/本地大模型是录音线程模式，不走识别器停止路径
             voiceRecognizer?.stop()
             // 厂商 ROM 兜底：8 秒内没有结果/错误回调就销毁 recognizer 并提示，
             // 避免状态卡死导致话筒"按了没反应"

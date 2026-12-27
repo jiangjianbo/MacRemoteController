@@ -89,6 +89,16 @@
     <string name="settings_desc">选择语音转文字引擎（识别后的文字进入投屏页输入框，可编辑后手动发送）</string>
     <string name="engine_local">本地识别模型（离线优先）</string>
     <string name="engine_cloud">云端大模型转写（OpenAI 兼容 / 自定义接口）</string>
+    <string name="engine_local_llm">本地大模型 API（AI Edge Gallery、Ollama 等）</string>
+    <string name="llm_url_hint">服务地址，如 http://127.0.0.1:8888</string>
+    <string name="llm_probe_btn">检测模型</string>
+    <string name="llm_probe_detecting">正在探测本地大模型服务…</string>
+    <string name="llm_probe_ok_fmt">检测到 %1$d 个模型</string>
+    <string name="llm_probe_empty">服务可达，但未列出模型</string>
+    <string name="llm_probe_fail_fmt">检测失败：%1$s（请确认 Edge Server 已开启、端口一致）</string>
+    <string name="llm_probe_empty_url">请先填写服务地址</string>
+    <string name="llm_model_auto">自动（使用时探测）</string>
+    <string name="llm_not_configured">未配置本地大模型服务地址</string>
     <!-- T53：内置语音识别 + 引擎/模型选择 + 麦克风权限引导 -->
     <string name="engine_builtin_fmt">内置语音识别（%1$s引擎）</string>
     <string name="engine_label_default">系统</string>

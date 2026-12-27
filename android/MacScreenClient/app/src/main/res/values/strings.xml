@@ -89,6 +89,16 @@
     <string name="settings_desc">Pick a speech-to-text engine (recognized text goes to the viewer input box for editing)</string>
     <string name="engine_local">Local recognition models (offline-first)</string>
     <string name="engine_cloud">Cloud LLM transcription (OpenAI-compatible / custom API)</string>
+    <string name="engine_local_llm">Local LLM API (AI Edge Gallery, Ollama etc.)</string>
+    <string name="llm_url_hint">Server URL, e.g. http://127.0.0.1:8888</string>
+    <string name="llm_probe_btn">Detect models</string>
+    <string name="llm_probe_detecting">Detecting local LLM service…</string>
+    <string name="llm_probe_ok_fmt">Detected %1$d model(s)</string>
+    <string name="llm_probe_empty">Service reachable but no models listed</string>
+    <string name="llm_probe_fail_fmt">Detect failed: %1$s (make sure the Edge Server is running and the port matches)</string>
+    <string name="llm_probe_empty_url">Enter the server URL first</string>
+    <string name="llm_model_auto">Auto (detect at use)</string>
+    <string name="llm_not_configured">Local LLM server URL not configured</string>
     <!-- T53：内置语音识别 + 引擎/模型选择 + 麦克风权限引导 -->
     <string name="engine_builtin_fmt">Built-in speech recognition (%1$s engine)</string>
     <string name="engine_label_default">system</string>

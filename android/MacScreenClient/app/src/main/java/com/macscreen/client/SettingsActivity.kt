@@ -23,6 +23,8 @@ import android.widget.TextView
 import android.widget.Toast
 import com.macscreen.core.voice.CloudTranscriber
 import com.macscreen.core.voice.CloudTranscriberConfig
+import com.macscreen.core.voice.LocalLlmTranscriber
+import com.macscreen.core.voice.LocalLlmTranscriberConfig
 import com.macscreen.core.voice.VoiceMode
 import com.macscreen.core.voice.WavEncoder
 
@@ -46,6 +48,16 @@ class SettingsActivity : Activity() {
     private lateinit var styleGroup: RadioGroup
     private lateinit var openaiRadio: RadioButton
     private lateinit var rawRadio: RadioButton
+    // T59 本地大模型 API（OpenAI 兼容本地端点）
+    private lateinit var localLlmRadio: RadioButton
+    private lateinit var localLlmForm: LinearLayout
+    private lateinit var llmUrlEdit: EditText
+    private lateinit var llmModelSpinner: Spinner
+    private lateinit var llmProbeBtn: Button
+    private lateinit var llmHint: TextView
+    private var llmModels: List<String> = emptyList()
+    private var selectedLlmModel = ""
+    private var llmProbeThread: Thread? = null
     private lateinit var voiceSubmitCheck: CheckBox
     private lateinit var debugLogCheck: CheckBox
 
@@ -202,6 +214,44 @@ class SettingsActivity : Activity() {
         cloudForm.addView(styleGroup)
         root.addView(cloudForm)
 
+        // T59：本地大模型 API 模式——OpenAI 兼容本地端点（Google AI Edge Gallery Edge
+        // Server / Ollama 等，协议约定不绑定厂商）：服务地址 + 「检测模型」探测 + 模型下拉
+        localLlmRadio = RadioButton(this).apply { text = getString(R.string.engine_local_llm) }
+        engineGroup.addView(localLlmRadio)
+        localLlmForm = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), 0, 0, 0) }
+        llmUrlEdit = EditText(this).apply {
+            hint = getString(R.string.llm_url_hint)
+            // 单行 URL 不换行；输入法回车收起键盘
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI or
+                android.text.InputType.TYPE_CLASS_TEXT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        localLlmForm.addView(llmUrlEdit)
+        llmProbeBtn = Button(this).apply {
+            text = getString(R.string.llm_probe_btn)
+            setOnClickListener { probeLocalLlm() }
+        }
+        localLlmForm.addView(llmProbeBtn, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(0, dp(4), 0, dp(4))
+        })
+        llmModelSpinner = Spinner(this)
+        llmModelSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?,
+                                        position: Int, id: Long) {
+                selectedLlmModel = llmModels.getOrNull(position) ?: ""
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        localLlmForm.addView(llmModelSpinner)
+        llmHint = label("").apply {
+            textSize = 12f; setTextColor(0xFF888888.toInt()); setPadding(0, dp(2), 0, dp(8))
+        }
+        localLlmForm.addView(llmHint)
+        refreshLlmSpinner()
+        root.addView(localLlmForm, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         engineGroup.setOnCheckedChangeListener { _, _ -> syncForms() }
 
         voiceSubmitCheck = CheckBox(this).apply { text = getString(R.string.submit_auto_return) }
@@ -240,6 +290,47 @@ class SettingsActivity : Activity() {
             if (localModelRadio.isChecked) android.view.View.VISIBLE else android.view.View.GONE
         cloudForm.visibility =
             if (cloudRadio.isChecked) android.view.View.VISIBLE else android.view.View.GONE
+        localLlmForm.visibility =
+            if (localLlmRadio.isChecked) android.view.View.VISIBLE else android.view.View.GONE
+    }
+
+    /** T59：探测本地大模型服务 /v1/models，刷新模型下拉与提示（后台线程，快速失败）。 */
+    private fun probeLocalLlm() {
+        val baseUrl = llmUrlEdit.text.toString().trim()
+        if (baseUrl.isEmpty()) {
+            llmHint.text = getString(R.string.llm_probe_empty_url)
+            return
+        }
+        llmHint.text = getString(R.string.llm_probe_detecting)
+        llmProbeBtn.isEnabled = false
+        llmProbeThread = Thread {
+            val result = runCatching {
+                LocalLlmTranscriber.listModels(HttpPosterImpl(), baseUrl)
+            }
+            runOnUiThread {
+                llmProbeBtn.isEnabled = true
+                result.onSuccess { models ->
+                    llmModels = models
+                    refreshLlmSpinner()
+                    llmHint.text = if (models.isEmpty()) getString(R.string.llm_probe_empty)
+                    else getString(R.string.llm_probe_ok_fmt, models.size)
+                    AppLog.i("LocalLlm", "探测 $baseUrl：${models.size} 个模型 ${models.take(5)}")
+                }.onFailure { e ->
+                    // 保持已有下拉不动（上次探测结果仍可选）
+                    llmHint.text = getString(R.string.llm_probe_fail_fmt, e.message ?: "-")
+                    AppLog.w("LocalLlm", "探测 $baseUrl 失败：${e.message}")
+                }
+            }
+        }.also { it.start() }
+    }
+
+    private fun refreshLlmSpinner() {
+        llmModelSpinner.adapter = ArrayAdapter(this,
+            android.R.layout.simple_spinner_dropdown_item,
+            if (llmModels.isEmpty()) listOf(getString(R.string.llm_model_auto))
+            else llmModels)
+        val idx = llmModels.indexOfFirst { it == selectedLlmModel }
+        if (idx >= 0) llmModelSpinner.setSelection(idx, false)
     }
 
     /** 异步枚举本机离线识别模型并刷新下拉框（先展示「跟随系统」兜底项，查到后追加）。 */
@@ -268,10 +359,12 @@ class SettingsActivity : Activity() {
         when (app.settings.voiceMode) {
             VoiceMode.CLOUD -> cloudRadio.isChecked = true
             VoiceMode.LOCAL_MODEL -> localModelRadio.isChecked = true
+            VoiceMode.LOCAL_LLM -> localLlmRadio.isChecked = true
             VoiceMode.BUILTIN -> builtinRadio.isChecked = true
         }
         selectedEnginePkg = app.settings.builtinEnginePkg
         selectedModelTag = app.settings.localModelTag
+        selectedLlmModel = app.settings.localLlmModel
         // 引擎下拉：第 0 项是「系统默认引擎」，指定包名对应 +1 偏移
         engines.indexOfFirst { it.pkg == selectedEnginePkg }.takeIf { it >= 0 }?.let {
             engineSpinner?.setSelection(it + 1, false)
@@ -280,15 +373,20 @@ class SettingsActivity : Activity() {
         keyEdit.setText(app.settings.cloudApiKey)
         modelEdit.setText(app.settings.cloudModel)
         if (app.settings.cloudStyle == "raw") rawRadio.isChecked = true else openaiRadio.isChecked = true
+        llmUrlEdit.setText(app.settings.localLlmUrl)
+        refreshLlmSpinner()
         voiceSubmitCheck.isChecked = app.settings.voiceSubmit
         debugLogCheck.isChecked = app.settings.debugLogUpload
         syncForms()
+        // T59：进入设置页自动探测一次本地大模型服务（不选中该模式也探测，提示可用性）
+        probeLocalLlm()
     }
 
     private fun save() {
         app.settings.voiceMode = when {
             cloudRadio.isChecked -> VoiceMode.CLOUD
             localModelRadio.isChecked -> VoiceMode.LOCAL_MODEL
+            localLlmRadio.isChecked -> VoiceMode.LOCAL_LLM
             else -> VoiceMode.BUILTIN
         }
         app.settings.builtinEnginePkg = selectedEnginePkg
@@ -297,6 +395,8 @@ class SettingsActivity : Activity() {
         app.settings.cloudApiKey = keyEdit.text.toString().trim()
         app.settings.cloudModel = modelEdit.text.toString().trim()
         app.settings.cloudStyle = if (rawRadio.isChecked) "raw" else "openai"
+        app.settings.localLlmUrl = llmUrlEdit.text.toString().trim()
+        app.settings.localLlmModel = selectedLlmModel
         app.settings.voiceSubmit = voiceSubmitCheck.isChecked
         app.settings.debugLogUpload = debugLogCheck.isChecked
         Toast.makeText(this, getString(R.string.saved), Toast.LENGTH_SHORT).show()
@@ -309,6 +409,7 @@ class SettingsActivity : Activity() {
     private fun currentMode(): VoiceMode = when {
         cloudRadio.isChecked -> VoiceMode.CLOUD
         localModelRadio.isChecked -> VoiceMode.LOCAL_MODEL
+        localLlmRadio.isChecked -> VoiceMode.LOCAL_LLM
         else -> VoiceMode.BUILTIN
     }
 
@@ -324,6 +425,7 @@ class SettingsActivity : Activity() {
         }
         when (currentMode()) {
             VoiceMode.CLOUD -> startCloudTest()
+            VoiceMode.LOCAL_LLM -> startLocalLlmTest()
             else -> startLocalTest()
         }
     }
@@ -367,6 +469,33 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, getString(R.string.cloud_not_configured), Toast.LENGTH_SHORT).show()
             return
         }
+        val cfg = CloudTranscriberConfig(
+            url = url,
+            apiKey = keyEdit.text.toString().trim(),
+            model = modelEdit.text.toString().trim().ifBlank { "whisper-1" },
+            style = if (rawRadio.isChecked) "raw" else "openai",
+            language = "zh",
+            responseField = "text")
+        runRecordingTranscribeTest("Cloud") { wav ->
+            CloudTranscriber(cfg, HttpPosterImpl()).transcribe(wav)
+        }
+    }
+
+    /** 本地大模型转写测试（T59）：表单里的服务地址 + 所选模型（空 = 自动探测首个）。 */
+    private fun startLocalLlmTest() {
+        val baseUrl = llmUrlEdit.text.toString().trim()
+        if (baseUrl.isEmpty()) {
+            Toast.makeText(this, getString(R.string.llm_probe_empty_url), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cfg = LocalLlmTranscriberConfig(baseUrl = baseUrl, model = selectedLlmModel)
+        runRecordingTranscribeTest("LocalLlm") { wav ->
+            LocalLlmTranscriber(cfg, HttpPosterImpl()).transcribe(wav)
+        }
+    }
+
+    /** 录音 → WAV → 转写（云端/本地大模型共用，T57/T59）：失败 toast，成功弹结果窗。 */
+    private fun runRecordingTranscribeTest(tag: String, transcribe: (ByteArray) -> String) {
         val minBuf = AudioRecord.getMinBufferSize(WavEncoder.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (minBuf <= 0) {
@@ -380,13 +509,6 @@ class SettingsActivity : Activity() {
             audio.release()
             return
         }
-        val cfg = CloudTranscriberConfig(
-            url = url,
-            apiKey = keyEdit.text.toString().trim(),
-            model = modelEdit.text.toString().trim().ifBlank { "whisper-1" },
-            style = if (rawRadio.isChecked) "raw" else "openai",
-            language = "zh",
-            responseField = "text")
         testRecording = true
         testActive = true
         testBtn.text = getString(R.string.test_voice_listening)
@@ -417,10 +539,10 @@ class SettingsActivity : Activity() {
                 return@Thread
             }
             try {
-                val text = CloudTranscriber(cfg, HttpPosterImpl()).transcribe(WavEncoder.encode(pcm))
+                val text = transcribe(WavEncoder.encode(pcm))
                 runOnUiThread { onTestResult(text) }
             } catch (e: Exception) {
-                AppLog.w("VoiceTest", "云端转写失败：${e.message}")
+                AppLog.w(tag, "转写失败：${e.message}")
                 runOnUiThread {
                     Toast.makeText(this, getString(R.string.cloud_fail_fmt, e.message), Toast.LENGTH_LONG).show()
                     resetTestUi()
@@ -516,5 +638,8 @@ class SettingsActivity : Activity() {
         testRecording = false
         testRecognizer?.destroy()
         testRecognizer = null
+        // T59：探测线程可能还挂在 runOnUiThread 上——isFinishing 时 runOnUiThread 直跑，
+        // 这里仅置空引用；线程本身是短命探测（3s 连接超时），不阻塞销毁
+        llmProbeThread = null
     }
 }

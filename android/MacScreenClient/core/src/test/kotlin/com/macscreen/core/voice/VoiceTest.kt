@@ -62,6 +62,16 @@ class FakeHttpPoster : HttpPoster {
         calls.add(Call(url, headers, contentType, body))
         return nextResult
     }
+
+    // T59：GET 记录（本地大模型 /v1/models 探测）
+    data class GetCall(val url: String, val headers: Map<String, String>)
+    val getCalls = mutableListOf<GetCall>()
+    var nextGetResult: HttpPoster.HttpResult = HttpPoster.HttpResult(200, """{"data":[]}""".toByteArray())
+
+    override fun get(url: String, headers: Map<String, String>): HttpPoster.HttpResult {
+        getCalls.add(GetCall(url, headers))
+        return nextGetResult
+    }
 }
 
 class CloudTranscriberTest {

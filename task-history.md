@@ -60,3 +60,14 @@
       「去引擎应用设置」跳该引擎包名系统详情页（showEngineMicPermissionDialog 复用
       T56 文案），不再只弹 toast；本应用缺权限仍走「需要麦克风权限」跳设置。
       versionCode 13（1.10-t58）。
+- [x] T59（提交 122e0a1） 本地大模型转写接入（用户需求：手机装了 Google AI Edge Gallery，在本地部署模型
+      中查询其接口，有就接入；适配器模式避免硬编码）。调研结论：官方发布版 Gallery
+      尚无内置本地 HTTP API（OpenAI 兼容 Edge Server 为 PR #647，未合并，社区 fork
+      提供：XR-stb fork 默认 0.0.0.0:8888，/v1/chat/completions + /v1/models + /health，
+      部分分支支持音频输入）。实现：新增语音模式「本地大模型 API」（localllm）——
+      core 增 LocalLlmTranscriber（OpenAI 兼容 chat/completions + input_audio WAV，
+      base64，模型可空自动经 /v1/models 探测取首个）+ HttpPoster 补 GET；
+      设置页第四单选：服务地址（默认 http://127.0.0.1:8888，不硬编码厂商）+
+      「检测模型」按钮探测 /v1/models 填充模型下拉；投屏页与设置页测试按钮同路径
+      录音→WAV→本地大模型转写；官方 Gallery / 其他 OpenAI 兼容本地服务（Ollama 等）
+      一律走同一适配器配置。

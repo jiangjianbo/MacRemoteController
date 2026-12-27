@@ -152,6 +152,20 @@ class AppSettings(private val prefs: SharedPreferences) {
         get() = prefs.getString("cloudStyle", "openai") ?: "openai"
         set(v) { prefs.edit().putString("cloudStyle", v).apply() }
 
+    /**
+     * 本地大模型服务地址（T59）：OpenAI 兼容本地端点根地址，如 Google AI Edge Gallery
+     * Edge Server（社区 fork 默认 8888 端口）、Ollama（11434）等——仅约定协议不绑定厂商。
+     */
+    var localLlmUrl: String
+        get() = prefs.getString("localLlmUrl", "http://127.0.0.1:8888")
+            ?: "http://127.0.0.1:8888"
+        set(v) { prefs.edit().putString("localLlmUrl", v).apply() }
+
+    /** 本地大模型名（T59）；"" = 使用时经 /v1/models 探测取首个。 */
+    var localLlmModel: String
+        get() = prefs.getString("localLlmModel", "") ?: ""
+        set(v) { prefs.edit().putString("localLlmModel", v).apply() }
+
     /** 语音识别完成后是否追加回车（submit）。 */
     var voiceSubmit: Boolean
         get() = prefs.getBoolean("voiceSubmit", false)

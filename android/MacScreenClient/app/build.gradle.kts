@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.10-t58"   // T58 设置页语音测试权限引导补全（引擎侧跳转与投屏页对齐）；设置→应用 可核对
+        versionCode = 14
+        versionName = "1.11-t59"   // T59 本地大模型 API 语音模式（OpenAI 兼容本地端点 + 模型探测）；设置→应用 可核对
     }
 
     compileOptions {

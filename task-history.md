@@ -244,3 +244,37 @@ README 人工验证清单头部注明设计依据。链接检查通过。
 - [x] T74 测试保障重构：H264Display/SurfaceFrameGate/CursorLogFile 下沉 core + 18 项单测
       （T73 回归断言、T72 丢帧防线、T71 崩溃补报、UTF-8 边界、轮转）；T70 平台契约固化
       docs video-display.md。
+- [x] T66 UI 改造文档先行：interaction.md §8 新增平台规范约束（触控目标 48dp/44pt、按钮层级
+      filled/tonal/text 与 borderedProminent、列表左滑删除、Dynamic Type）；§9.3/§9.4 线框图按
+      Material/HIG 改造后重画（Android 加 MaterialToolbar/分组卡片/左滑删除/Snackbar，iOS 加
+      NavigationStack/swipeActions/全屏键）；android-client/design.md 记录 Material 迁移与依赖
+      白名单变更；ios-client/design.md 记录部署目标 13→16 与导航迁移；AGENTS.md §2 表/§8.4
+      放行 androidx.appcompat + com.google.android.material；README 人工验证清单补 UI 验证项。
+- [x] T67 Android 端 Material 3 改造（versionCode 24 / 1.21-t69）：引入 androidx.appcompat 1.7.0
+      + material 1.13.0（用户批准），主题 Material3 Light/DayNight 双份，UiTheme 对齐 M3 语义色
+      （accent/error 从 appcompat R 取——nonTransitiveRClass），BaseActivity 改 AppCompatActivity
+      （QRScanActivity 手动 Lifecycle 桥移除），Insets 避让 + 自适应图标；连接页 RecyclerView +
+      左滑删除 + 撤销 Snackbar + 按钮层级；设置页分组卡片 + ExposedDropdown + MaterialSwitch +
+      即时生效；投屏页 48dp 工具栏/圆角输入条/失败 Snackbar/BottomSheet；扫码页 Toolbar。
+      过程修复两 bug：①手动深色全面失效——T62 的 attachBaseContext uiMode 手动覆盖被
+      AppCompatDelegate.attachBaseContext2 的 UNSPECIFIED→FOLLOW_SYSTEM 语义改写（基类换
+      AppCompatActivity 后），夜间模式真源迁 setDefaultNightMode（ClientApp 冷启动预设 +
+      setNight 同步 + wrap 移除夜间位），模拟器四象限像素矩阵全过（手动深 #141218/手动浅
+      #FEF7FF/自动×系统深浅同对）；②设置页启动即崩——dropdownRow 把 dropdown() 返回的裸
+      MaterialAutoCompleteTextView 再 addView（已有 TextInputLayout parent），改两 build 函数
+      返回 TextInputLayout 外壳。material 1.13（tonal attr 自 1.13 才有）、values-night 用
+      DayNight.NoActionBar（无裸名）、TextButton 经 borderlessButtonStyle 映射。
+- [x] T68 iOS 端 HIG 改造（部署目标 13→16）：NavigationStack 替换 NavigationView（废弃 API
+      清零）、List + .swipeActions 左滑删除、.borderedProminent 主操作、投屏页 44pt 触控 +
+      全屏按钮、系统语义色（去硬编码黑/白/蓝）、全量 Dynamic Type、扫码页取消按钮 + 取景
+      提示、窗口列表 presentationDetents 半高 sheet、AppIcon/AccentColor 资产；
+      requestGeometryUpdate 需 Xcode 14+（本机 13.4.1 不可编译）以等价实现并文档补注记。
+      CoreLogic 37/37 + 模拟器构建通过（本批后 iOS 未再改动）。
+- [x] T69 全量验证与收尾：swift test 145/145；:core:test 134/134（含 T73/T74 H264Display
+      回归）；iOS CoreLogic 37/37（T68 时点）；e2e.sh 断言全 PASS；API 29 headless 模拟器
+      亮暗四象限像素矩阵 + 主页/设置页 zh/en × 亮/暗 8 张截图目视全过，左滑删除/即时设置
+      UI 驱动验证无崩溃（crash buffer 清零后无新 FATAL）。dist APK（1.21-t69/versionCode 24）
+      + apk-version.json sidecar（dist 与构建输出两处）同步。注：树上并行含 T73 真机画面
+      几何修复（1.20-t73 曾占位 versionCode 23），其条目由其流程登记。
+- [x] T75 修复点击语音必闪退：SpeechActivityProxy（AppCompatActivity）配平台透明主题
+      被 AppCompat 主题校验拒绝——改 setTheme AppCompat 系透明主题，真机端到端验证通过。

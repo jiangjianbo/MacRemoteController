@@ -21,6 +21,13 @@ class SpeechActivityProxy : BaseActivity() {
 
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
+        // T75：清单主题仍是 T60 的平台透明主题，而本类 T62 起继承 AppCompatActivity
+        // （BaseActivity）——AppCompat 在 onPostCreate 建 subDecor 时强校验「主题必须为
+        // AppCompat 系」，平台透明主题直接抛 IllegalStateException（真机点语音必闪退；
+        // 模拟器无引擎界面入口走不到跳板，故未暴露）。在 super 前换上 AppCompat 系透明
+        // 主题：校验发生在 onPostCreate，setTheme 先行即生效，透明视觉不变。
+        // 契约：docs/system/subsystems/android-client/details/voice-adapter.md §16。
+        setTheme(R.style.ProxyTranslucentCompat)
         super.onCreate(savedInstanceState)
         val session = pending
         if (session == null) {

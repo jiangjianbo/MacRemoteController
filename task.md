@@ -251,35 +251,7 @@
       VideoPane 统一 JPEG/H.264 双通道与缩放平移）+ core 协议 0x03/Annex-B 解析单测；
       ⑤PhoneSimulator/iOS MacClient 识别 0x03。全部单测（swift/:core/iOS）+ e2e 通过。
 
-## 阶段九：两端 UI 平台规范改造（用户确认方案后执行）
-- [~] T66 UI 改造文档先行：interaction.md §8 新增平台规范约束（触控目标 48dp/44pt、按钮层级、
-      列表左滑删除、Dynamic Type）；§9.3/§9.4 线框图按 Material/HIG 改造后重画（Android 加
-      MaterialToolbar/分组卡片/左滑删除/Snackbar，iOS 加 NavigationStack/swipeActions/全屏键）；
-      android-client/design.md 记录 Material 迁移与依赖白名单变更；ios-client/design.md 记录
-      部署目标 13→16 与导航迁移；AGENTS.md §2 表/§8.4 同步（放行 androidx.appcompat +
-      com.google.android.material）；README 人工验证清单补 UI 验证项。
-- [ ] T67 Android 端 Material 3 改造：①基础设施——引入 androidx.appcompat +
-      com.google.android.material（经用户批准），主题迁 Theme.Material3.DayNight.NoActionBar
-      （values/values-night 双份，minSdk 26 兜底），UiTheme 对齐 M3 color roles（去硬编码色），
-      各页 MaterialToolbar（设置页/扫码页有返回键），WindowInsets 避让（targetSdk 35 强制
-      edge-to-edge），投屏页沉浸式改 WindowInsetsController，新增自适应应用图标；
-      ②连接页——「我的电脑」改 RecyclerView + ItemTouchHelper 左滑删除 + 撤销 Snackbar，
-      列表行 MaterialCardContainer 风格，按钮层级（连接=filled、扫码=filled tonal、其余=text）；
-      ③设置页——分组卡片（语音模式/输入行为/外观/诊断），RadioButton→Material 单选行、
-      Spinner→ExposedDropdown、CheckBox→MaterialSwitch、错误色走 colorError，保存模型改
-      即时生效（去掉保存按钮，与 iOS 对齐），测试按钮改次要样式；④投屏页——浮动工具栏触控
-      目标 48dp、输入条圆角填充容器 + 发送钮 accent 圆底、连接/发送失败改 Snackbar（失败带
-      重试）、状态行加高适配长文案、窗口列表改 BottomSheet；⑤versionCode 20。
-- [ ] T68 iOS 端 HIG 改造（部署目标 13→16）：①NavigationStack 替换 NavigationView，
-      废弃 API 清零；②「我的电脑」改 List + .swipeActions 左滑删除；③主操作
-      .borderedProminent / 扫码 .borderedProminent(tint)；④投屏页工具栏触控目标 44pt +
-      补全屏按钮对齐 Android；⑤输入条/多行编辑页改系统语义色随深浅色（去硬编码黑/白/蓝）；
-      ⑥字体全量 Dynamic Type 文本样式；⑦扫码页补取消按钮与取景提示；⑧窗口列表
-      presentationDetents 半高 sheet；⑨横竖屏切换改 requestGeometryUpdate 正式 API；
-      ⑩新增 AppIcon 与 AccentColor 资产；⑪CoreLogic 测试与模拟器构建回归。
-- [ ] T69 全量验证与收尾：:core:test / swift test / iOS CoreLogic 回归全绿；build.sh 全量构建；
-      e2e.sh 断言全过；Android 模拟器亮暗 × 中英矩阵 + 左滑删除/即时设置验证（模拟器可用时）；
-      iOS 模拟器亮暗双模式目视；dist APK+sidecar 同步；操作日志/task 打勾移历史。
+## 阶段九：两端 UI 平台规范改造（用户确认方案后执行）——已完成，条目移入 task-history.md
 - [x] T72 修复真机「一直等待画面」（T64 隐藏缺陷，被 T70 闪退掩盖，T70 修复后首次暴露）：
       TextureView 初始 INVISIBLE → 不可见视图不绘制 → SurfaceTexture 永不创建（onSurfaceTextureAvailable
       不回调）→ h264Surface 恒为 null；而 onH264Frame 在 surface 为空时直接 return，把视图转可见的
@@ -296,3 +268,9 @@
       CursorLogFile（AppLog 委托），新增 18 项单测含 T73 回归断言与触控映射往返交叉验证、
       T72 丢帧防线、T71 崩溃补报场景；T70 为纯 View 平台行为（无纯逻辑可测），契约固化
       docs/system/subsystems/android-client/details/video-display.md。
+- [x] T75 修复点击语音必闪退：T62 把 SpeechActivityProxy 基类改为 BaseActivity
+      （AppCompatActivity）后清单仍配 T60 的平台透明主题——AppCompat 在 onPostCreate 建
+      subDecor 时强校验主题必须 AppCompat 系，直接 IllegalStateException；模拟器无引擎
+      界面入口走不到跳板故未暴露。修复：新增 ProxyTranslucentCompat（AppCompat 系透明
+      主题），onCreate 在 super 前 setTheme 换上；契约固化 docs voice-adapter.md §16
+      （AppCompatActivity 的 activity 主题必须 AppCompat 系）。

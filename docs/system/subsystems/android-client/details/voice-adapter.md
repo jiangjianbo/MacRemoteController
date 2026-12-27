@@ -374,3 +374,34 @@ zh-CN）、云端转写用 `SpeechLanguage.iso`、本地大模型 prompt 本地�
 > android-client 设计单元 details/（内容未改写，仅追加本章）。
 > 迁移说明：本文件原位于 `docs/voice-adapter-design.md`，2026-12 按 docs/文档规范.md 迁入
 > android-client 设计单元 details/（内容未改写，仅追加本章）。
+
+## 16. T75 增量：跳板 Activity 主题必须为 AppCompat 系
+
+### 16.1 事故（真机必现）
+真机（REDMI K80 / HyperOS Android 16）投屏页点击「语音输入」必闪退，crash 缓冲每次点击一条：
+`IllegalStateException: You need to use a Theme.AppCompat theme (or descendant) with this activity.`
+崩溃点 `AppCompatDelegateImpl.createSubDecor → ensureSubDecor → onPostCreate`。
+
+### 16.2 根因：三段历史叠加
+- T60 落地界面式识别时，`SpeechActivityProxy` 是**平台 Activity**，清单给它平台透明主题
+  `@android:style/Theme.Translucent.NoTitleBar`——当时合法。
+- T62 起 `SpeechActivityProxy` 改继承 `BaseActivity`（→ `AppCompatActivity`，T66 Material 3
+  组件的前置条件），清单主题没跟着改。
+- AppCompatActivity 在 onPostCreate 建 subDecor 时强校验「activity 主题必须是 AppCompat 系」，
+  平台主题直接抛 IllegalStateException。
+- T62 验证矩阵跑在 API 29 模拟器：没有 MiBrain 的 RECOGNIZE_SPEECH 界面入口，
+  `ActivityVoiceRecognizer.tryCreate` 返回 null 回退服务式，**跳板根本不会被拉起**，
+  故未暴露；只有带引擎界面入口的真机会走到。
+
+### 16.3 契约（防线）
+- **任何继承 AppCompatActivity / BaseActivity 的 activity，其主题（清单 theme 或代码 setTheme）
+  必须为 AppCompat 系（`Theme.AppCompat.*` / `Theme.Material3.*`）；平台主题
+  （`@android:style/Theme.*`）一律不可用。**
+- 跳板仍须透明无 UI：新增 `ProxyTranslucentCompat`（`Theme.AppCompat.DayNight.NoActionBar`
+  + windowIsTranslucent + 透明背景 + 无 dim/无动画/无内容覆盖），`SpeechActivityProxy.onCreate`
+  在 `super.onCreate` **之前** `setTheme` 换上；清单维持原状。
+- 机制：AppCompat 的主题校验读取**校验时刻**（onPostCreate）activity 的当前主题，
+  setTheme 在 super.onCreate 前执行即生效；透明窗口属性同样在其后的 PhoneWindow
+  generateLayout 读取——视觉与原平台透明主题等价。
+- 平台行为无纯逻辑可抽，无 JVM 单测（同 T70 的处理）；回归靠真机：点语音应弹引擎识别
+  界面而非闪退。

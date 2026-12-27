@@ -317,5 +317,60 @@ T53 的「语言跟随系统语言」升级为「跟随**当前界面语言**」
 zh-CN）、云端转写用 `SpeechLanguage.iso`、本地大模型 prompt 本地化。深色模式与语言切换的
 完整设计见本设计单元 design.md §6（T62），此处只记录语音相关增量。
 
+## 15. T65 增量：流式识别——应用喂音破解 5 秒硬限（1.16-t65）
+
+### 15.1 为什么界面式/服务式都解不了长语音
+
+- MiBrain 云识别单会话 5 秒硬限（§12.3，`asr.recv_timeout=5` 引擎内写死，extra/系统
+  设置均改不了）在两种路径上都存在：界面式弹窗与服务式会话走同一后端；
+- 服务式另有 §12.1 的 HyperOS「引擎进程须在前台」麦克风墙，正常设备上根本起不来；
+- 平台的会话时长类 extra（`EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS` 等）
+  只对实现它们的服务有效，MiBrain 不读 → 无法调长。
+
+### 15.2 平台解法：EXTRA_AUDIO_SOURCE + EXTRA_SEGMENTED_SESSION（API 33）
+
+官方契约（RecognizerIntent 参考文档，2026-12 版）：
+- `EXTRA_AUDIO_SOURCE`：调用方传入已打开的 `ParcelFileDescriptor`（音频管道），
+  识别器读管道取音频，**不再自己开麦**；文档明示「extra 未设置或识别器不支持该特性
+  时，识别器将自己打开麦克风」——这个降级行为正是自动回退的判定信号；
+- `EXTRA_AUDIO_SOURCE_SAMPLING_RATE / ENCODING / CHANNEL_COUNT`：默认
+  16000 / PCM_16BIT / 1，恰与本应用 WavEncoder 采音参数一致；
+- `EXTRA_SEGMENTED_SESSION`（值为 `EXTRA_AUDIO_SOURCE`）：分段会话模式，
+  **「会话仅在音频关闭时结束」** → 时长决定权在调用方，配合
+  `onSegmentResults` / `onEndOfSegmentedSession` 分段回传，面向长听写。
+
+### 15.3 实现：StreamingVoiceRecognizer
+
+- 应用侧 `AudioRecord(VOICE_RECOGNITION, 16k, mono, PCM16)` 采音 →
+  `ParcelFileDescriptor.createPipe()` 写端持续写入；`stop()` 置停止位，写线程退出
+  循环并关闭写端（EOF）→ 引擎收尾回结果。会话上限 180 秒（到点自动收尾，与云端/
+  本地大模型录音上限一致），收尾后内部再留 10 秒保险兜底回调；
+- 结果聚合：`onSegmentResults` 分段累积 > `onResults` 首选文本 > 最后
+  `onPartialResults`，任一先到先回；三个来源都空才报无结果；
+- 自动回退：写端关闭前出现「无任何文本的错误」（如引擎自开麦撞 §12.1 权限墙
+  `ERROR_INSUFFICIENT_PERMISSIONS`、引擎不支持喂音直接拒绝）→ 清理流式资源，
+  用 `fallbackFactory`（工厂注入：界面式 → 服务式）重建适配器重跑本次会话，
+  调用方无感，行为不劣化于 T60/T61；写端关闭后的错误视为正常无语音，按空结果返回；
+- 可用性：仅 API 33+（常量/分段回调为 API 33 引入），低版本 tryCreate 返回 null
+  走原链路。MiBrain 是否支持喂音未真机验证——不支持时回退路径保证不劣化，支持时
+  即为无弹窗、无 5 秒限的长语音；
+- 接入：工厂 XIAOMI 链变为 **流式 → 界面式 → 服务式**（`allowStreaming=false`
+  可跳过流式，配置页语音测试用它保持引擎弹窗短测试体验）；投屏页语音覆盖层提示
+  改「可长段连续说话，说完点击任意位置结束」，倒计时引导仅界面式触发；
+- 长结果落点（用户需求）：识别文本 ≥40 字且当前在单行输入框时，先 `openMultiline()`
+  进多行编辑界面再插入（可校对/续写后发送），短结果维持插入光标处；单行框
+  >3 行自动弹多行的 TextWatcher 仍兜底；
+- 云端/本地大模型录音上限 60 秒 → 180 秒同步放宽。
+
+### 15.4 验证要点（真机）
+
+1. 内置模式长语音（>5 秒连续说话）：流式生效时无弹窗、说完点停后整段文本进多行
+   编辑界面；logcat 可见 StreamingVoice 标签；
+2. 若 MiBrain 不支持喂音：AppLog 出现「流式识别不可用（insufficient-permissions/…），
+   回退既有适配器」且界面式弹窗照常工作（T60/T61 体验）；
+3. 配置页语音测试：仍是引擎弹窗 + 倒计时短测试（无流式）。
+
+> 迁移说明：本文件原位于 `docs/voice-adapter-design.md`，2026-12 按 docs/文档规范.md 迁入
+> android-client 设计单元 details/（内容未改写，仅追加本章）。
 > 迁移说明：本文件原位于 `docs/voice-adapter-design.md`，2026-12 按 docs/文档规范.md 迁入
 > android-client 设计单元 details/（内容未改写，仅追加本章）。

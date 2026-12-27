@@ -54,6 +54,9 @@ import com.macscreen.core.voice.WavEncoder
  * 页面级颜色（输入条/状态行/多行编辑页）取主题属性，随系统亮暗与厂商主题（T62）；
  * 浮在视频画面上的内容层（浮动工具栏/语音覆盖层/更新胶囊）保持白字+半透明黑衬底不变。
  */
+/** 语音结果超过该字数时自动切换到多行编辑界面（T65 长语音：可校对再发送）。 */
+private const val VOICE_LONG_TEXT_CHARS = 40
+
 class ScreenActivity : BaseActivity() {
 
     private lateinit var app: ClientApp
@@ -1065,10 +1068,15 @@ class ScreenActivity : BaseActivity() {
             voiceStartedAt = SystemClock.elapsedRealtime()
             setVoiceOverlay(true)
             // T61：界面式识别的收音窗口由引擎控制（5 秒硬限、检测到停顿才回结果），
-            // 用倒计时引导「数到 0 就停」，确保在超时前拿到结果；服务式识别仍是用户点按结束
-            if (recognizer is ActivityVoiceRecognizer) {
-                voiceOverlayHint.text = getString(R.string.voice_overlay_hint_activity)
-                speakCountdown.start()
+            // 用倒计时引导「数到 0 就停」，确保在超时前拿到结果；
+            // T65：流式识别无弹窗无硬限，提示可长段连续说话；服务式仍是用户点按结束
+            when (recognizer) {
+                is ActivityVoiceRecognizer -> {
+                    voiceOverlayHint.text = getString(R.string.voice_overlay_hint_activity)
+                    speakCountdown.start()
+                }
+                is StreamingVoiceRecognizer ->
+                    voiceOverlayHint.text = getString(R.string.voice_overlay_hint_streaming)
             }
             return true
         }
@@ -1107,8 +1115,8 @@ class ScreenActivity : BaseActivity() {
             while (recording) {
                 val n = audio.read(buffer, 0, buffer.size)
                 if (n > 0) collected.add(buffer.copyOf(n))
-                // 上限 60 秒
-                if (collected.sumOf { it.size } > WavEncoder.SAMPLE_RATE * 60) break
+                // 上限 180 秒（T65 长语音：与流式识别会话上限一致）
+                if (collected.sumOf { it.size } > WavEncoder.SAMPLE_RATE * 180) break
             }
             audio.stop()
             audio.release()
@@ -1252,16 +1260,31 @@ class ScreenActivity : BaseActivity() {
         syncVoiceButtons()
         setVoiceOverlay(false)
         cancelVoiceFailsafe()
-        // 空结果时区分「没说话」与「说太久被引擎截断」（仅界面式识别能判定），要在 destroy 前读
-        val truncated = (voiceRecognizer as? ActivityVoiceRecognizer)?.lastOutcome ==
-            ActivityVoiceOutcome.TIMEOUT
+        // 空结果时区分「没说话」与「说太久被引擎截断」（界面式/流式回退到界面式能判定），
+        // 要在 destroy 前读
+        val outcome = when (val r = voiceRecognizer) {
+            is ActivityVoiceRecognizer -> r.lastOutcome
+            is StreamingVoiceRecognizer -> r.lastOutcome
+            else -> null
+        }
+        val truncated = outcome == ActivityVoiceOutcome.TIMEOUT
         voiceRecognizer?.destroy()
         voiceRecognizer = null
         if (text.isBlank()) {
             toastMsg(getString(if (truncated) R.string.voice_timeout_hint else R.string.no_voice_result))
             return
         }
-        insertAtCursor(activeEditor(), text)
+        // T65：长语音结果超过阈值 → 先进多行编辑界面再插入（可校对/续写后发送）；
+        // 短结果维持插入光标处（单行框 >3 行自动弹多行的 TextWatcher 仍兜底）
+        val editor = activeEditor()
+        if (editor === inputEdit && editPane.visibility != View.VISIBLE &&
+            text.length >= VOICE_LONG_TEXT_CHARS
+        ) {
+            openMultiline()
+            insertAtCursor(multilineEdit, text)
+        } else {
+            insertAtCursor(editor, text)
+        }
     }
 
     private fun toastMsg(msg: String) {

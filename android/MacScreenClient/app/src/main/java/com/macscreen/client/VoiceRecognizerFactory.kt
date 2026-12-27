@@ -15,13 +15,28 @@ object VoiceRecognizerFactory {
         activity: Activity,
         kind: VoiceAdapterKind,
         config: SpeechRecognitionConfig = SpeechRecognitionConfig(),
+        /** false = 跳过流式（T65 配置页语音测试保持引擎弹窗链路，短测试体验不变） */
+        allowStreaming: Boolean = true,
     /**
-     * XIAOMI：T60 起优先走界面式识别（引擎 Activity 在前台才能过 HyperOS 的麦克风检查），
-     * 引擎没有界面入口时回退服务式；GENERIC：标准 SpeechRecognizer 路径。
+     * XIAOMI：T65 起优先走流式（应用喂音、无引擎弹窗、无 5 秒硬限，长语音），
+     * 引擎不支持喂音/拒绝会话时适配器内部自动回退界面式；引擎没有界面入口再回
+     * 服务式。GENERIC：标准 SpeechRecognizer 路径。
      */
     ): VoiceRecognizer = when (kind) {
-        VoiceAdapterKind.XIAOMI ->
-            ActivityVoiceRecognizer.tryCreate(activity, config) ?: XiaomiVoiceRecognizer(activity, config)
+        VoiceAdapterKind.XIAOMI -> {
+            if (allowStreaming) {
+                StreamingVoiceRecognizer.tryCreate(activity, config)?.also { streaming ->
+                    streaming.fallbackFactory = {
+                        ActivityVoiceRecognizer.tryCreate(activity, config)
+                            ?: XiaomiVoiceRecognizer(activity, config)
+                    }
+                } ?: (ActivityVoiceRecognizer.tryCreate(activity, config)
+                    ?: XiaomiVoiceRecognizer(activity, config))
+            } else {
+                ActivityVoiceRecognizer.tryCreate(activity, config)
+                    ?: XiaomiVoiceRecognizer(activity, config)
+            }
+        }
         VoiceAdapterKind.GENERIC -> SystemVoiceRecognizer(activity, config)
     }
 }

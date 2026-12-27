@@ -206,3 +206,15 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       ⑤PhoneSimulator 0x03 计数断言、iOS MacClient 消费 0x03 保持流同步。
       测试：swift test 145 / :core:test 111 / iOS CoreLogic 37 全过；e2e 17 项断言全过
       （新增「视频帧与编码类型计数一致」）；versionCode 18（1.15-t64），dist APK+sidecar 同步。
+- [x] T65 长语音输入（小米 5 秒硬限破解）：新增 StreamingVoiceRecognizer（API 33+
+      EXTRA_AUDIO_SOURCE ParcelFileDescriptor 管道喂音 + EXTRA_SEGMENTED_SESSION
+      分段会话，应用侧 AudioRecord 采音、关写端即收尾，会话上限 180 秒，无引擎弹窗
+      无 5 秒窗口；收尾后 10 秒内部保险）；写端关闭前的无结果错误（引擎不支持喂音/
+      自开麦撞 HyperOS 权限墙）自动回退 界面式→服务式重跑会话，调用方无感；工厂
+      XIAOMI 链变 流式→界面式→服务式（allowStreaming=false 跳过流式）；配置页语音
+      测试固定引擎弹窗短测试链路（5 秒体验不变）；投屏页覆盖层提示「可长段连续说话」
+      （倒计时仅界面式）；识别文本 ≥40 字且在单行框时先进多行编辑界面再插入（可校对
+      再发送）；云端/本地大模型录音上限 60s→180s。docs voice-adapter.md 新增 §15
+      （权威契约与实现/验证要点），README 语音说明与验证清单更新。versionCode 19
+      （1.16-t65），dist APK+sidecar 已同步。:core:test + swift test 145 + iOS 37 +
+      :app:assembleDebug 全过。

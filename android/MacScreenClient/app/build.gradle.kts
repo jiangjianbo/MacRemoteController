@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.15-t64"   // T64 视频管线降耗重构：事件驱动捕获 + H.264 硬编硬解 + heartbeat 控制帧；设置→应用 可核对
+        versionCode = 19
+        versionName = "1.16-t65"   // T65 长语音：流式识别（应用喂音无 5 秒硬限）+ 超长结果自动切多行编辑；设置→应用 可核对
     }
 
     compileOptions {

@@ -533,7 +533,9 @@ class SettingsActivity : BaseActivity() {
         AppLog.i("VoiceTest", "开始测试：mode=${mode.storageValue} " +
             "adapter=${app.voiceAdapterKind.label()} engine=${config.enginePkg.ifBlank { "-" }} " +
             "lang=${config.languageTag.ifBlank { "-" }}")
-        val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind, config)
+        // T65：配置页测试固定走引擎弹窗链路（界面式 5 秒短测试体验不变），不启流式
+        val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind, config,
+            allowStreaming = false)
         // T56 同款：识别器报权限不足时给跳转引导，不只 toast
         (recognizer as? SpeechRecognizerAdapter)?.let { adapter ->
             adapter.onPermissionError = {

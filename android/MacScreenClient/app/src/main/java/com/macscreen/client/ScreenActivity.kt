@@ -1063,6 +1063,17 @@ class ScreenActivity : BaseActivity() {
                 }
             }
             voiceRecognizer = recognizer
+            // T76：流式被引擎拒绝自动回退重跑时，覆盖层提示不能还停留在「可长段连续说话」
+            // （T65 文案）——实际会话已落进引擎弹窗的 5 秒收音硬限；切回界面式倒计时引导，
+            // 回退到服务式（无弹窗）则保持「点按结束」文案。
+            (recognizer as? StreamingVoiceRecognizer)?.onFallback = { popup ->
+                runOnUiThread {
+                    voiceOverlayHint.text = getString(
+                        if (popup) R.string.voice_overlay_hint_activity
+                        else R.string.voice_overlay_hint)
+                    if (popup) speakCountdown.start()
+                }
+            }
             recognizer.start { text -> onVoiceResult(text) }
             recording = true
             voiceStartedAt = SystemClock.elapsedRealtime()

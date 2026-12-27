@@ -278,3 +278,20 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       几何修复（1.20-t73 曾占位 versionCode 23），其条目由其流程登记。
 - [x] T75 修复点击语音必闪退：SpeechActivityProxy（AppCompatActivity）配平台透明主题
       被 AppCompat 主题校验拒绝——改 setTheme AppCompat 系透明主题，真机端到端验证通过。
+- [x] T76 语音长按后仍被 5 秒截断（用户复测 T65 流式长语音未生效）：真机 AppLog 实锤完整
+      链路——每次会话 StreamingVoice 喂音 MiBrain AsrService 约 40ms 即
+      ERROR_INSUFFICIENT_PERMISSIONS（「流式识别不可用（insufficient-permissions）」）→
+      按设计自动回退界面式弹窗（引擎 5 秒收音硬限，§12.3）。实验 A：adb
+      `appops set com.xiaomi.mibrain.speech RECORD_AUDIO allow` 只改包级运行模式，HyperOS
+      隐私层另有 uid 级 `Uid mode: RECORD_AUDIO: foreground`（引擎进程须前台才许收音），
+      adb 不可改 → 包级放行后流式仍被拒，墙在 ROM。实验 B：设置指定 Google 引擎
+      （com.google.android.tts）流式喂音被 GoogleTTSRecognitionService 接受（无权限墙，
+      反证墙为 MiBrain/ROM 专属，T65 §15.2 喂音契约真机成立）但 Google ASR 后端大陆网络
+      （无代理）不可达，约 5s 报 network 失败（复测为 5s 空结果优雅收尾）。结论：内置引擎
+      长语音在本类设备（大陆网络+HyperOS+MiBrain）无应用层解，长语音现实路径=云端/本地
+      大模型转写（T59/T65，最长 180 秒）。修复提示欺骗：工厂返回 Streaming 包装器，覆盖层
+      文案按「流式」固定，回退界面式后仍许诺「可长段连续说话」——StreamingVoiceRecognizer
+      新增 onFallback(popup) 通知，投屏页回退生效时切回界面式倒计时文案并启动
+      SpeakCountdown（回退服务式则保持点按结束文案）。平台路径无 JVM 可测逻辑，按
+      T70/T75 先例契约固化 docs voice-adapter.md §17 + 真机回归（手机随后自行锁屏，
+      解锁后按日志步骤复验）。

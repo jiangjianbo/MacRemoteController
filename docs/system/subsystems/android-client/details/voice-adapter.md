@@ -370,8 +370,47 @@ zh-CN）、云端转写用 `SpeechLanguage.iso`、本地大模型 prompt 本地�
    回退既有适配器」且界面式弹窗照常工作（T60/T61 体验）；
 3. 配置页语音测试：仍是引擎弹窗 + 倒计时短测试（无流式）。
 
-> 迁移说明：本文件原位于 `docs/voice-adapter-design.md`，2026-12 按 docs/文档规范.md 迁入
-> android-client 设计单元 details/（内容未改写，仅追加本章）。
+## 17. T76 增量：流式喂音真机判决——MiBrain 拒喂、Google 接喂但网络死
+
+### 17.1 判决证据（小米 REDMI K80 · Android 16 · HyperOS OS3.0，AppLog 实录）
+
+- **MiBrain 流式被拒**：每次会话发起约 40ms 即
+  `onError=ERROR_INSUFFICIENT_PERMISSIONS`（AppLog「流式识别不可用
+  （insufficient-permissions）」）→ 按设计自动回退界面式弹窗，5 秒硬限不变。
+  即 §12.1 的 HyperOS 麦克风墙同样拦截喂音路径——引擎虽不必自开麦，但
+  MiBrain 在会话建立时仍预检自身 RECORD_AUDIO 运行模式；
+- **实验 A（adb appops 解锁）失败**：`appops set com.xiaomi.mibrain.speech
+  RECORD_AUDIO allow` 只改包级运行模式；HyperOS 隐私层另有 uid 级
+  `Uid mode: RECORD_AUDIO: foreground`（引擎进程须前台才许收音），adb 不可改
+  → 包级放行后流式仍被拒。墙在 ROM，应用层与 adb 均无解；
+- **实验 B（设置指定 Google 引擎 com.google.android.tts）**：流式喂音被
+  GoogleTTSRecognitionService **接受**——无权限墙（喂音由本应用自开麦，
+  不经过引擎前台要求，反向印证墙是 MiBrain/ROM 专属）；但约 5 秒后报
+  `network` 失败（复测为 5s 空结果优雅收尾）→ Google ASR 后端在大陆网络
+  （无代理）不可达。T65 §15.2 的官方喂音契约本身被真机验证成立。
+
+### 17.2 结论
+
+- 「内置引擎长语音」在本类设备（大陆网络 + HyperOS + MiBrain）当前无解：
+  MiBrain 拒喂音（ROM 隐私墙，40ms 即拒）、Google 引擎接喂音但后端不可达
+  （需代理网络或已装中文离线包）。两者都不是应用层可修，§15.3 的回退设计
+  保证了不劣化（T60/T61 界面式体验）；
+- 长语音（最长 180 秒）的现实路径是云端大模型转写 / 本地大模型模式
+  （T59/T65）：应用自采音上传转写，完全不经过系统识别引擎。
+
+### 17.3 本次改动：覆盖层提示跟随回退真实形态
+
+- **根因**：工厂返回的是 StreamingVoiceRecognizer 包装器，T65 的覆盖层文案在
+  start 时按「流式」固定为「可长段连续说话」；流式 40ms 被拒回退界面式后，
+  提示不换——许诺长语音、实际会话落进引擎弹窗 5 秒硬限，用户预期与行为
+  背离（本任务的用户报告「还是 5 秒限制」）；
+- **修复**：StreamingVoiceRecognizer 新增 `onFallback(popup)` 通知；投屏页在
+  回退生效时把提示切回界面式文案（「数到 0 停」）并启动 SpeakCountdown
+  倒计时；回退到服务式（无弹窗）则保持「点按结束」文案；
+- SpeechRecognizer 回调/引擎行为属平台路径，无 JVM 可测逻辑，按 T70/T75
+  先例：契约文档 + 真机回归（长按文本框 → 弹窗出现 → 覆盖层提示为倒计时
+  文案且倒数在走）。
+
 > 迁移说明：本文件原位于 `docs/voice-adapter-design.md`，2026-12 按 docs/文档规范.md 迁入
 > android-client 设计单元 details/（内容未改写，仅追加本章）。
 

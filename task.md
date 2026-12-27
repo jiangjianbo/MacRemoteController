@@ -274,3 +274,10 @@
       界面入口走不到跳板故未暴露。修复：新增 ProxyTranslucentCompat（AppCompat 系透明
       主题），onCreate 在 super 前 setTheme 换上；契约固化 docs voice-adapter.md §16
       （AppCompatActivity 的 activity 主题必须 AppCompat 系）。
+- [x] T76 语音「还是 5 秒限制」诊断+提示诚实化：真机 AppLog 实锤每次会话 MiBrain 流式
+      喂音 40ms 即 insufficient-permissions（HyperOS uid 级隐私墙，实验 A 证明 adb appops
+      包级放行无效）→ 回退界面式弹窗（引擎 5 秒硬限）；实验 B 指定 Google 引擎喂音被
+      接受（反证墙为 MiBrain/ROM 专属）但大陆网络 5s 失败 → 内置引擎长语音在本类设备
+      无应用层解，长语音走云端/本地大模型模式（180 秒，已有）。修复覆盖层提示欺骗：
+      流式回退后提示仍许诺「可长段连续说话」——新增 onFallback(popup) 通知，投屏页回退
+      时切回倒计时文案并启动倒计时；契约固化 docs voice-adapter.md §17。

@@ -46,6 +46,13 @@ class StreamingVoiceRecognizer private constructor(
     /** 回退适配器工厂：由工厂链注入（界面式 → 服务式）；流式早期失败时重跑会话。 */
     var fallbackFactory: (() -> VoiceRecognizer?)? = null
 
+    /**
+     * T76：流式被引擎拒绝而回退时的通知，参数=回退后是否为界面式弹窗路径。
+     * 调用方（投屏页）据此把覆盖层提示从「可长段连续说话」切换成回退适配器的真实形态，
+     * 否则提示许诺了长语音、实际会话落在引擎弹窗的 5 秒硬限里，用户被误导。
+     */
+    var onFallback: ((popup: Boolean) -> Unit)? = null
+
     /** 回退后实际干活的适配器（stop/destroy 转发，结果透传）。 */
     private var delegate: VoiceRecognizer? = null
 
@@ -224,6 +231,7 @@ class StreamingVoiceRecognizer private constructor(
             return
         }
         delegate = alt
+        onFallback?.invoke(alt is ActivityVoiceRecognizer)
         alt.start(cb)
     }
 

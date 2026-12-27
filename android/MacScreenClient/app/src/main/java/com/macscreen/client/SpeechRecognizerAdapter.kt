@@ -26,6 +26,13 @@ abstract class SpeechRecognizerAdapter(
     private var recognizer: SpeechRecognizer? = null
     private var callback: ((String) -> Unit)? = null
 
+    /** 本适配器实际绑定的识别引擎包名（null = 系统默认创建）；T56 引擎侧权限引导跳转用。 */
+    var boundEnginePkg: String? = null
+        protected set
+
+    /** 权限不足（ERROR_INSUFFICIENT_PERMISSIONS）回调；宿主注入后弹跳转引导替代裸 toast。 */
+    var onPermissionError: (() -> Unit)? = null
+
     /** 可用性预检：返回 false = 直接中止（实现内需已给出提示）。 */
     protected abstract fun preflight(): Boolean
 
@@ -89,7 +96,12 @@ abstract class SpeechRecognizerAdapter(
         // 错误码留痕（排查看 logcat）：ERROR_AUDIO=权限/占用、ERROR_NO_MATCH=没听清、
         // ERROR_CLIENT=组件没绑对/未同意厂商语音协议
         AppLog.w(TAG, "语音识别错误 code=$error")
-        Toast.makeText(activity, errorMessage(error), Toast.LENGTH_LONG).show()
+        // T56：权限不足交给宿主弹跳转引导（本应用缺权限 → 权限设置；引擎缺权限 → 引擎应用设置）
+        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS && onPermissionError != null) {
+            onPermissionError?.invoke()
+        } else {
+            Toast.makeText(activity, errorMessage(error), Toast.LENGTH_LONG).show()
+        }
         handler.post { callback?.invoke("") }
     }
 

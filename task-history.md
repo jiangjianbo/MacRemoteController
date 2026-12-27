@@ -42,3 +42,9 @@
       （画像/引擎发现/绑定/错误码）接入 AppLog，上报后 Mac 端可直接排障。
       Mac 端 Session 记录 deviceId 供落盘命名；Runtime 按 --log-file 目录接线。
       versionCode 10（1.7-t55）。
+- [x] T56 投屏页语音权限引导补全（用户需求：传屏中点语音输入发现没语音权限时也要有跳转按钮）：
+      ①识别器报 ERROR_INSUFFICIENT_PERMISSIONS 时不再只弹 toast——本应用缺麦克风权限弹
+      现有「去权限设置」对话框；本应用权限正常而语音引擎侧缺权限时，弹「去引擎应用设置」
+      跳该引擎包名的系统详情页（适配器记录 boundEnginePkg + onPermissionError 回调）；
+      ②跳系统设置授权返回后自动续启语音（pendingVoiceStart 在 onResume 补判）。
+      versionCode 11（1.8-t56）。

@@ -108,6 +108,9 @@
     <string name="mic_perm_title">Microphone permission required</string>
     <string name="mic_perm_msg">Voice input needs the microphone permission. If the system dialog no longer appears (denied with \"don\'t ask again\"), grant it manually in system settings.</string>
     <string name="btn_open_app_settings">Open permission settings</string>
+    <string name="voice_engine_mic_title">Speech engine lacks microphone permission</string>
+    <string name="voice_engine_mic_msg">This app has microphone access, but the speech engine (%1$s) itself has no microphone permission, so recognition always fails. Enable the microphone for that app in system settings.</string>
+    <string name="btn_open_engine_settings">Open engine app settings</string>
     <string name="hint_api_url">API URL (e.g. https://api.openai.com/v1/audio/transcriptions)</string>
     <string name="hint_api_key">API key (optional)</string>
     <string name="hint_model">Model (e.g. whisper-1)</string>

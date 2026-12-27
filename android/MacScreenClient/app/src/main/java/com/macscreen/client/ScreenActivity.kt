@@ -169,6 +169,13 @@ class ScreenActivity : Activity() {
             // 幂等重发无害；顺带覆盖旧「8 秒无帧重订阅」的半掐场景）
             send(Requests.subscribe(true, active = true, viewportW = viewportW()))
         }
+        // T56：从权限设置页授权返回后自动续启语音（跳设置路径没有授权回调，
+        // pendingVoiceStart 不会被清，在这里补判）
+        if (pendingVoiceStart && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+            == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingVoiceStart = false
+            startVoice()
+        }
         // 「安装未知应用」授权返回后自动继续安装（仅重试一次，避免用户取消安装器后被反复拉起）
         if (awaitingInstallRetry) {
             awaitingInstallRetry = false
@@ -1005,6 +1012,21 @@ class ScreenActivity : Activity() {
                 "adapter=${app.voiceAdapterKind.label()} engine=${config.enginePkg.ifBlank { "-" }} " +
                 "lang=${config.languageTag.ifBlank { "-" }}")
             val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind, config)
+            // T56：识别器报权限不足时弹跳转引导（不只 toast）——本应用缺麦克风权限走
+            // 现有「去权限设置」；本应用权限正常则是引擎应用被 ROM 撤了权限，跳引擎设置
+            (recognizer as? SpeechRecognizerAdapter)?.let { adapter ->
+                adapter.onPermissionError = {
+                    runOnUiThread {
+                        AppLog.w("Voice", "识别器权限不足（bound=${adapter.boundEnginePkg ?: "-"}）")
+                        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                            == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            showEngineMicPermissionDialog(adapter.boundEnginePkg)
+                        } else {
+                            showMicPermissionDialog()
+                        }
+                    }
+                }
+            }
             voiceRecognizer = recognizer
             recognizer.start { text -> onVoiceResult(text) }
             recording = true
@@ -1125,6 +1147,22 @@ class ScreenActivity : Activity() {
             .setMessage(getString(R.string.mic_perm_msg))
             .setPositiveButton(getString(R.string.btn_open_app_settings)) { _, _ ->
                 runCatching { startActivity(VoiceEngines.appPermissionSettings(this)) }
+                    .onFailure { toastMsg(getString(R.string.open_settings_fail)) }
+            }
+            .setNegativeButton(getString(R.string.action_ok), null)
+            .create()
+        if (!isFinishing) dialog.show()
+    }
+
+    /** 语音引擎侧缺麦克风权限（T56）：引擎应用没有 RECORD_AUDIO 时识别必败，
+     *  跳该引擎包名的系统应用详情页开启麦克风。 */
+    private fun showEngineMicPermissionDialog(enginePkg: String?) {
+        val engineName = enginePkg ?: getString(R.string.engine_label_default)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.voice_engine_mic_title))
+            .setMessage(getString(R.string.voice_engine_mic_msg, engineName))
+            .setPositiveButton(getString(R.string.btn_open_engine_settings)) { _, _ ->
+                runCatching { startActivity(VoiceEngines.appPermissionSettings(this, enginePkg ?: packageName)) }
                     .onFailure { toastMsg(getString(R.string.open_settings_fail)) }
             }
             .setNegativeButton(getString(R.string.action_ok), null)

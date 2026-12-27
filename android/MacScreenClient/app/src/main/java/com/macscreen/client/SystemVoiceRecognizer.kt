@@ -27,6 +27,7 @@ class SystemVoiceRecognizer(
         // T53：设置里指定了引擎则按组件绑定（绑定失败回退默认创建）
         resolveExplicitComponent()?.let { cn ->
             try {
+                boundEnginePkg = cn.packageName
                 return SpeechRecognizer.createSpeechRecognizer(activity, cn)
             } catch (e: Exception) {
                 android.util.Log.w(TAG, "按指定引擎绑定失败（$cn）：${e.message}")

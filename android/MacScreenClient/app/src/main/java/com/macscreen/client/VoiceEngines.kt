@@ -73,7 +73,7 @@ object VoiceEngines {
     }
 
     /** 跳转本应用的系统应用详情页（麦克风等运行时权限的开关所在）。 */
-    fun appPermissionSettings(context: Context): Intent =
+    fun appPermissionSettings(context: Context, pkg: String = context.packageName): Intent =
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null))
+            Uri.fromParts("package", pkg, null))
 }

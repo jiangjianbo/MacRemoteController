@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.7-t55"   // T54 小米画像/引擎修复 + T55 调试日志上报；设置→应用 可核对
+        versionCode = 11
+        versionName = "1.8-t56"   // T56 投屏页语音权限引导补全（引擎侧权限跳转 + 授权返回自动续启）；设置→应用 可核对
     }
 
     compileOptions {

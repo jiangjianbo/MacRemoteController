@@ -108,6 +108,9 @@
     <string name="mic_perm_title">需要麦克风权限</string>
     <string name="mic_perm_msg">语音输入需要麦克风权限。若系统授权弹窗不再出现（曾选「不再询问」），请到系统设置手动开启。</string>
     <string name="btn_open_app_settings">去权限设置</string>
+    <string name="voice_engine_mic_title">语音引擎缺少麦克风权限</string>
+    <string name="voice_engine_mic_msg">本应用的麦克风权限正常，但语音识别引擎（%1$s）自身没有麦克风权限，识别会一直失败。请到系统设置为该应用开启麦克风权限。</string>
+    <string name="btn_open_engine_settings">去引擎应用设置</string>
     <string name="hint_api_url">API 地址（如 https://api.openai.com/v1/audio/transcriptions）</string>
     <string name="hint_api_key">API Key（可留空）</string>
     <string name="hint_model">模型名（如 whisper-1）</string>

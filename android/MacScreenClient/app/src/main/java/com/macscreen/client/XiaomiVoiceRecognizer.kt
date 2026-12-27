@@ -32,6 +32,7 @@ class XiaomiVoiceRecognizer(
         resolveExplicitComponent()?.let { cn ->
             try {
                 AppLog.i(TAG, "绑定指定引擎：$cn")
+                boundEnginePkg = cn.packageName
                 return SpeechRecognizer.createSpeechRecognizer(activity, cn)
             } catch (e: Exception) {
                 AppLog.w(TAG, "按指定引擎绑定失败（$cn）：${e.message}")
@@ -43,6 +44,7 @@ class XiaomiVoiceRecognizer(
             VoiceEngines.resolve(activity, pkg)?.let { cn ->
                 try {
                     AppLog.i(TAG, "优先绑定小米系引擎：$cn")
+                boundEnginePkg = cn.packageName
                     return SpeechRecognizer.createSpeechRecognizer(activity, cn)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "按小米系引擎绑定失败（$cn）：${e.message}")
@@ -58,6 +60,7 @@ class XiaomiVoiceRecognizer(
             if (cn != null) {
                 try {
                     AppLog.i(TAG, "绑定系统默认识别服务：$flat")
+                boundEnginePkg = cn.packageName
                     return SpeechRecognizer.createSpeechRecognizer(activity, cn)
                 } catch (e: Exception) {
                     AppLog.w(TAG, "按组件绑定识别服务失败（$flat）：${e.message}，回退默认创建")

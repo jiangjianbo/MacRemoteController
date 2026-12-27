@@ -119,6 +119,18 @@ class ScreenActivity : Activity() {
         }
     }
 
+    // T55 调试日志上报：连接期间周期把 AppLog 环形缓冲批量发往电脑端落盘（设置可关）。
+    // send() 内部走 sendExecutor，主线程调度无网络写。
+    private val logFlushTask = object : Runnable {
+        override fun run() {
+            if (!connected) return
+            if (app.settings.debugLogUpload) {
+                AppLog.takePending()?.let { send(Requests.uploadLog(it)) }
+            }
+            handler.postDelayed(this, 10_000)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         app = application as ClientApp
@@ -579,6 +591,7 @@ class ScreenActivity : Activity() {
     private fun connect() {
         if (connecting || connected) return
         connecting = true
+        AppLog.i("Screen", "开始连接 ${app.settings.host}:${app.settings.port}")
         Thread {
             val transport = SocketTransport()
             val connection = MacConnection(transport)
@@ -619,6 +632,9 @@ class ScreenActivity : Activity() {
                     syncStatusVisibility()
                     handler.removeCallbacks(pingTask)
                     handler.postDelayed(pingTask, 15_000)
+                    AppLog.i("Screen", "已连接 ${ack.serverName}（mock=${ack.mock}）")
+                    handler.removeCallbacks(logFlushTask)
+                    handler.postDelayed(logFlushTask, 1_000)
                     if (ack.mock) {
                         // Mock 画面提示要醒目：重建 Agent 后 ad-hoc 签名变化会让屏幕录制授权失效，容易踩到
                         if (!isFinishing) Toast.makeText(this,
@@ -626,6 +642,7 @@ class ScreenActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
+                AppLog.e("Screen", "连接失败：${e.message}")
                 try { connection.close() } catch (_: Exception) {}
                 if (app.connection === connection) app.connection = null
                 handler.post {
@@ -674,6 +691,8 @@ class ScreenActivity : Activity() {
                 connected = false
                 connectedBaseText = null
                 handler.removeCallbacks(pingTask)
+                handler.removeCallbacks(logFlushTask)
+                AppLog.w("Screen", "连接断开：${reason ?: "未知原因"}")
                 videoView.clear()
                 statusText.text = getString(R.string.disconnected_fmt, reason) + getString(R.string.auto_reconnecting)
                 syncStatusVisibility()
@@ -982,6 +1001,9 @@ class ScreenActivity : Activity() {
             voiceRecognizer?.destroy()
             val config = SpeechRecognitionConfig.forMode(app.settings.voiceMode,
                 app.settings.builtinEnginePkg, app.settings.localModelTag)
+            AppLog.i("Voice", "启动语音：mode=${app.settings.voiceMode.storageValue} " +
+                "adapter=${app.voiceAdapterKind.label()} engine=${config.enginePkg.ifBlank { "-" }} " +
+                "lang=${config.languageTag.ifBlank { "-" }}")
             val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind, config)
             voiceRecognizer = recognizer
             recognizer.start { text -> onVoiceResult(text) }
@@ -1151,6 +1173,7 @@ class ScreenActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacks(logFlushTask)
         recording = false
         handler.removeCallbacks(pingTask)
         voiceRecognizer?.destroy()

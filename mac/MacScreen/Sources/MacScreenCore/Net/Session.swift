@@ -20,6 +20,8 @@ public final class Session {
     public let queue: DispatchQueue
     public private(set) var state: State = .awaitingHello
     public private(set) var deviceName = "unknown"
+    /// 手机安装级 UUID（T43/T55）：hello 带来时记录，供设备目录反查与日志落盘命名。
+    public private(set) var deviceId: String?
     /// 是否订阅视频帧。变化时通知注册表重算观看者统计（触发捕获门控启停）。
     public var wantsVideo = false {
         didSet {
@@ -183,6 +185,7 @@ public final class Session {
     /// hello-ack 含专用令牌，一律封加密信封（与请求同密钥）。
     private func completeHello(_ req: Request, deviceToken: String?) {
         state = .active
+        if let did = req.deviceId, !did.isEmpty { deviceId = did }
         scheduleIdleWatchdog()
         Log.i("设备已连接：\(deviceName) (\(connection.peerAddress))")
         let apk = apkUpdateProvider?()

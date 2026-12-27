@@ -25,3 +25,20 @@
       （曾拒绝不再弹系统窗的场景直接给跳转）；设置页顶部权限警告 + 授权按钮。
       core 增 VoiceMode（builtin/localmodel/cloud，遗留 "local" 读作 builtin）+ 单测；
       versionCode 9（1.6-t53）。
+- [x] T54（提交 630051f）小米识别修复（用户真机反馈：红米 K80 上 Mac 端看不到机型、设置页报
+      「Google 不支持中文」、引擎一个都没识别到）：①RomProfile 增 marketName
+      （SystemProperties ro.product.marketname，小米系机型存营销名如 "K80"，
+      summary 优先显示「Redmi K80」而非内部代号 24xxx）；②小米适配器绑定链在
+      「显式指定引擎」之后、系统默认之前插入「优先绑小米系引擎」——用户装了谷歌
+      框架后系统默认识别服务可能被切成 Google（无中文离线包 → 报
+      ERROR_LANGUAGE_NOT_SUPPORTED），小米设备上应优先用 MiBrain。
+      core 单测补 marketName 三例（营销名优先/去重/空白回退）。
+- [x] T55 调试日志上报（用户需求：调试版手机程序把日志上报给电脑端存储以便调试）：
+      协议新增 phone→Mac `upload-log{text}`（鉴权后可用）；Mac 端 PhoneLogStore
+      （协议 + FilePhoneLogStore 落盘 logs/phone-logs/<设备>.log，带时间戳/设备名
+      前缀，超 1MB 轮转 .old）+ CommandRouter 路由 + 单测；Android 端 AppLog 环形
+      缓冲（包装 android.util.Log + 崩溃栈入库）、连接建立后每 10s 批量上报新增行
+      （sendExecutor 线程，8KB 分片），设置页新增开关（默认开）；语音全链路
+      （画像/引擎发现/绑定/错误码）接入 AppLog，上报后 Mac 端可直接排障。
+      Mac 端 Session 记录 deviceId 供落盘命名；Runtime 按 --log-file 目录接线。
+      versionCode 10（1.7-t55）。

@@ -115,6 +115,7 @@
     <string name="style_openai">OpenAI-compatible (multipart)</string>
     <string name="style_raw">Raw POST WAV</string>
     <string name="submit_auto_return">Auto-return after send (submit)</string>
+    <string name="debug_log_upload">Upload debug logs to the computer</string>
     <string name="btn_save">Save settings</string>
     <string name="saved">Saved</string>
 

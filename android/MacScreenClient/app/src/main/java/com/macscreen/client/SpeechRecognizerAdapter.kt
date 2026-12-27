@@ -88,7 +88,7 @@ abstract class SpeechRecognizerAdapter(
     final override fun onError(error: Int) {
         // 错误码留痕（排查看 logcat）：ERROR_AUDIO=权限/占用、ERROR_NO_MATCH=没听清、
         // ERROR_CLIENT=组件没绑对/未同意厂商语音协议
-        android.util.Log.w(TAG, "语音识别错误 code=$error")
+        AppLog.w(TAG, "语音识别错误 code=$error")
         Toast.makeText(activity, errorMessage(error), Toast.LENGTH_LONG).show()
         handler.post { callback?.invoke("") }
     }

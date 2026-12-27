@@ -31,9 +31,10 @@ class XiaomiVoiceRecognizer(
         // ① 设置里指定了引擎 → 按组件绑定（不经系统默认判定）
         resolveExplicitComponent()?.let { cn ->
             try {
+                AppLog.i(TAG, "绑定指定引擎：$cn")
                 return SpeechRecognizer.createSpeechRecognizer(activity, cn)
             } catch (e: Exception) {
-                Log.w(TAG, "按指定引擎绑定失败（$cn）：${e.message}")
+                AppLog.w(TAG, "按指定引擎绑定失败（$cn）：${e.message}")
             }
         }
         // ② 优先绑小米系引擎（MiBrain）：装了谷歌框架后系统默认识别服务可能被切成
@@ -41,9 +42,10 @@ class XiaomiVoiceRecognizer(
         findXiaomiEngine()?.let { pkg ->
             VoiceEngines.resolve(activity, pkg)?.let { cn ->
                 try {
+                    AppLog.i(TAG, "优先绑定小米系引擎：$cn")
                     return SpeechRecognizer.createSpeechRecognizer(activity, cn)
                 } catch (e: Exception) {
-                    Log.w(TAG, "按小米系引擎绑定失败（$cn）：${e.message}")
+                    AppLog.w(TAG, "按小米系引擎绑定失败（$cn）：${e.message}")
                 }
             }
         }
@@ -55,17 +57,20 @@ class XiaomiVoiceRecognizer(
             val cn = ComponentName.unflattenFromString(flat)
             if (cn != null) {
                 try {
+                    AppLog.i(TAG, "绑定系统默认识别服务：$flat")
                     return SpeechRecognizer.createSpeechRecognizer(activity, cn)
                 } catch (e: Exception) {
-                    Log.w(TAG, "按组件绑定识别服务失败（$flat）：${e.message}，回退默认创建")
+                    AppLog.w(TAG, "按组件绑定识别服务失败（$flat）：${e.message}，回退默认创建")
                 }
             }
         }
         // ④ 兜底创建（可能收到 ERROR_CLIENT）
         return try {
+            AppLog.i(TAG, "回退默认创建（无可用组件）")
             SpeechRecognizer.createSpeechRecognizer(activity)
         } catch (e: Exception) {
             // 仍失败：提示不静默无反应
+            AppLog.e(TAG, "创建识别器失败：${e.message}")
             toast(R.string.recognizer_create_fail_fmt, e.message)
             null
         }
@@ -76,7 +81,9 @@ class XiaomiVoiceRecognizer(
         val engines = VoiceEngines.list(activity).filter {
             it.enabled && (it.pkg.contains("xiaomi") || it.pkg.contains("miui"))
         }
-        return (engines.firstOrNull { it.isDefault } ?: engines.firstOrNull())?.pkg
+        val chosen = (engines.firstOrNull { it.isDefault } ?: engines.firstOrNull())?.pkg
+        AppLog.i(TAG, "小米系引擎${if (chosen != null) "选中：$chosen" else "未检出"}（候选 ${engines.size} 个）")
+        return chosen
     }
 
     override fun languageTag(): String = "zh-CN"

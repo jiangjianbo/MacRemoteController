@@ -184,6 +184,13 @@ object Requests {
     fun pressKey(key: String, modifiers: List<String> = emptyList()): ByteArray =
         JSONObject().put("op", "press-key").put("key", key)
             .put("modifiers", org.json.JSONArray(modifiers)).toString().toByteArray()
+
+    /**
+     * 调试日志上报（T55，debug 包默认开启）：text 为批量日志文本（多行，一段会话日志的
+     * 增量）；Mac 端按设备追加落盘 logs/phone-logs/，超限轮转。须在 hello 鉴权后发送。
+     */
+    fun uploadLog(text: String): ByteArray =
+        JSONObject().put("op", "upload-log").put("text", text).toString().toByteArray()
 }
 
 /** macscreen://connect 二维码内容解析。 */

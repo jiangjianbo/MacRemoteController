@@ -215,4 +215,11 @@ class MessagesTest {
         val afterDelete = back.filterNot { it.host == "192.168.1.5" && it.port == 9700 }
         assertEquals("tok-2", SavedMac.listFromJson(SavedMac.listToJson(afterDelete)).single().deviceToken)
     }
+
+    @Test
+    fun uploadLogCarriesText() {
+        val o = JSONObject(String(Requests.uploadLog("line1\nline2")))
+        assertEquals("upload-log", o.getString("op"))
+        assertEquals("line1\nline2", o.getString("text"))
+    }
 }

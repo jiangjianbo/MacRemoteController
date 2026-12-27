@@ -115,6 +115,7 @@
     <string name="style_openai">OpenAI 兼容(multipart)</string>
     <string name="style_raw">直接POST WAV</string>
     <string name="submit_auto_return">发送后自动回车（submit）</string>
+    <string name="debug_log_upload">把调试日志上报给电脑端</string>
     <string name="btn_save">保存设置</string>
     <string name="saved">已保存</string>
 

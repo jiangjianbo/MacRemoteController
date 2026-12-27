@@ -3,7 +3,6 @@ package com.macscreen.client
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Log
 import com.macscreen.core.MacConnection
 import com.macscreen.core.SavedMac
 import com.macscreen.core.voice.CloudTranscriberConfig
@@ -35,7 +34,7 @@ class ClientApp : Application() {
         // T52 适配器选型：启动时获得手机操作系统名称/ROM 版本等画像，据此选适配器
         romProfile = DeviceProfileProbe.profile()
         voiceAdapterKind = VoiceAdapterSelector.select(romProfile)
-        Log.i("ClientApp", "ROM 画像：${romProfile.summary()}，本地语音适配器：${voiceAdapterKind.label()}")
+        AppLog.i("ClientApp", "ROM 画像：${romProfile.summary()}，本地语音适配器：${voiceAdapterKind.label()}")
         installCrashLogger()
     }
 
@@ -52,6 +51,7 @@ class ClientApp : Application() {
                     .format(java.util.Date())).append("  thread=").append(thread.name).append('\n')
                 sb.append(android.util.Log.getStackTraceString(throwable)).append('\n')
                 val text = sb.toString()
+                AppLog.e("Crash", "未捕获异常 thread=${thread.name}", throwable)
                 val dir = getExternalFilesDir(null)
                 try { java.io.File(dir, "crash.log").appendText(text) } catch (_: Exception) {}
                 try { java.io.File(filesDir, "crash.log").appendText(text) } catch (_: Exception) {}
@@ -156,6 +156,11 @@ class AppSettings(private val prefs: SharedPreferences) {
     var voiceSubmit: Boolean
         get() = prefs.getBoolean("voiceSubmit", false)
         set(v) { prefs.edit().putBoolean("voiceSubmit", v).apply() }
+
+    /** 调试日志上报（T55）：连接期间把 AppLog 缓冲周期发往电脑端落盘；默认开。 */
+    var debugLogUpload: Boolean
+        get() = prefs.getBoolean("debugLogUpload", true)
+        set(v) { prefs.edit().putBoolean("debugLogUpload", v).apply() }
 
     fun cloudTranscriberConfig(): CloudTranscriberConfig = CloudTranscriberConfig(
         url = cloudUrl,

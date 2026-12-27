@@ -41,7 +41,10 @@ object VoiceEngines {
             val enabled = runCatching { pm.getApplicationInfo(pkg, 0).enabled }.getOrDefault(false)
             seen[pkg] = Engine(label, pkg, enabled, isDefault = pkg == def)
         }
-        return seen.values.toList()
+        val engines = seen.values.toList()
+        AppLog.i("VoiceEngines", "扫描识别服务：${engines.size} 个｜" +
+            engines.joinToString("；") { "${it.pkg}(${it.label}${if (it.isDefault) ",系统默认" else ""}${if (!it.enabled) ",禁用" else ""})" })
+        return engines
     }
 
     /** 解析指定包名的识别服务组件（设置里选定引擎后按组件绑定，不经系统默认判定）。 */

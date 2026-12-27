@@ -87,12 +87,17 @@ public final class AgentRuntime {
         self.windowService = CGWindowService()
         self.injector = config.mockInput ? MockInputInjector() : CGEventInjector()
         self.capture = CaptureController(settings: settings, config: config)
+        // T55 手机日志落盘：与 agent 日志同目录下的 phone-logs/（无 --log-file 时退仓库 logs/）
+        let logsDir = config.logFile.map { URL(fileURLWithPath: ($0 as NSString).deletingLastPathComponent) }
+            ?? URL(fileURLWithPath: "logs")
         self.router = CommandRouter(windowService: windowService,
                                     injector: injector,
                                     capture: capture,
                                     settings: settings,
                                     serverName: settings.serverName,
-                                    echoInputs: config.mockInput)
+                                    echoInputs: config.mockInput,
+                                    phoneLogStore: FilePhoneLogStore(
+                                        directory: logsDir.appendingPathComponent("phone-logs", isDirectory: true)))
         self.devices = UserDefaultsDeviceDirectory()
         self.server = AgentServer(port: settings.port,
                                   serverName: settings.serverName,

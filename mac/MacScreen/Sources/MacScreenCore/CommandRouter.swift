@@ -12,21 +12,27 @@ public final class CommandRouter {
     public let startedAt = Date()
     /// mock 输入模式下把动作回带在 ok.echo 里，供端到端断言。
     public let echoInputs: Bool
+    /// 手机日志落盘（T55 upload-log）；nil = 不接收（回 log-upload-disabled）。
+    public let phoneLogStore: PhoneLogStore?
     /// 提供当前连接数（由上层注入注册表读取闭包）。
     public var clientsProvider: (() -> Int)?
+    /// 单批日志上限（字节）：防异常客户端一次灌爆磁盘。
+    public static let maxUploadLogBytes = 256 * 1024
 
     public init(windowService: WindowService,
                 injector: InputInjector,
                 capture: CaptureController,
                 settings: SettingsStore,
                 serverName: String,
-                echoInputs: Bool = false) {
+                echoInputs: Bool = false,
+                phoneLogStore: PhoneLogStore? = nil) {
         self.windowService = windowService
         self.injector = injector
         self.capture = capture
         self.settings = settings
         self.serverName = serverName
         self.echoInputs = echoInputs
+        self.phoneLogStore = phoneLogStore
     }
 
     public var mockMode: Bool { echoInputs }
@@ -140,6 +146,23 @@ public final class CommandRouter {
                 ? [.ok(action: "press-key", echo: echoInputs
                        ? ["key": key, "modifiers": mods] : [:], id: req.id)]
                 : [.error(code: "bad-key", message: "未知按键 \(key)", id: req.id)]
+
+        case "upload-log":
+            // T55 调试日志上报：手机把本地日志批量发来，Mac 按设备落盘 logs/phone-logs/
+            guard let store = phoneLogStore else {
+                return [.error(code: "log-upload-disabled", message: "电脑端未启用日志接收", id: req.id)]
+            }
+            guard let text = req.text, !text.isEmpty else {
+                return [.error(code: "bad-request", message: "upload-log 需要 text", id: req.id)]
+            }
+            guard text.utf8.count <= CommandRouter.maxUploadLogBytes else {
+                return [.error(code: "bad-request",
+                               message: "单批日志超过 \(CommandRouter.maxUploadLogBytes) 字节上限", id: req.id)]
+            }
+            store.append(deviceName: session.deviceName, deviceId: session.deviceId, text: text)
+            Log.i("\(session.deviceName) 上报调试日志 \(text.utf8.count) 字节")
+            return [.ok(action: "upload-log",
+                        echo: echoInputs ? ["bytes": text.utf8.count] : [:], id: req.id)]
 
         default:
             return [.error(code: "unsupported-op", message: "未知操作 \(req.op)", id: req.id)]

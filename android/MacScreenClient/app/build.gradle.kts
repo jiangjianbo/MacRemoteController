@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.6-t53"   // T53 语音设置重构（引擎/模型选择 + 麦克风权限引导）；设置→应用 可核对
+        versionCode = 10
+        versionName = "1.7-t55"   // T54 小米画像/引擎修复 + T55 调试日志上报；设置→应用 可核对
     }
 
     compileOptions {

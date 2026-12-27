@@ -38,6 +38,7 @@ class SettingsActivity : Activity() {
     private lateinit var openaiRadio: RadioButton
     private lateinit var rawRadio: RadioButton
     private lateinit var voiceSubmitCheck: CheckBox
+    private lateinit var debugLogCheck: CheckBox
 
     private var engines: List<VoiceEngines.Engine> = emptyList()
     private var models: List<LocalModel> = emptyList()
@@ -187,6 +188,9 @@ class SettingsActivity : Activity() {
 
         voiceSubmitCheck = CheckBox(this).apply { text = getString(R.string.submit_auto_return) }
         root.addView(voiceSubmitCheck)
+        // T55：调试日志上报开关（连接期间把手机日志批量发到电脑端 logs/phone-logs/）
+        debugLogCheck = CheckBox(this).apply { text = getString(R.string.debug_log_upload) }
+        root.addView(debugLogCheck)
 
         // T52：本地适配器按 ROM 画像在启动时选定，展示实际生效的适配器与系统画像
         root.addView(label(getString(R.string.voice_adapter_fmt,
@@ -253,6 +257,7 @@ class SettingsActivity : Activity() {
         modelEdit.setText(app.settings.cloudModel)
         if (app.settings.cloudStyle == "raw") rawRadio.isChecked = true else openaiRadio.isChecked = true
         voiceSubmitCheck.isChecked = app.settings.voiceSubmit
+        debugLogCheck.isChecked = app.settings.debugLogUpload
         syncForms()
     }
 
@@ -269,6 +274,7 @@ class SettingsActivity : Activity() {
         app.settings.cloudModel = modelEdit.text.toString().trim()
         app.settings.cloudStyle = if (rawRadio.isChecked) "raw" else "openai"
         app.settings.voiceSubmit = voiceSubmitCheck.isChecked
+        app.settings.debugLogUpload = debugLogCheck.isChecked
         Toast.makeText(this, getString(R.string.saved), Toast.LENGTH_SHORT).show()
         finish()
     }

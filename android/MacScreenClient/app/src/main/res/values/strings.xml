@@ -87,8 +87,27 @@
 
     <string name="settings_title">Voice settings</string>
     <string name="settings_desc">Pick a speech-to-text engine (recognized text goes to the viewer input box for editing)</string>
-    <string name="engine_local">On-device (offline, Android built-in)</string>
+    <string name="engine_local">Local recognition models (offline-first)</string>
     <string name="engine_cloud">Cloud LLM transcription (OpenAI-compatible / custom API)</string>
+    <!-- T53：内置语音识别 + 引擎/模型选择 + 麦克风权限引导 -->
+    <string name="engine_builtin_fmt">Built-in speech recognition (%1$s engine)</string>
+    <string name="engine_label_default">system</string>
+    <string name="engine_system_default">System default engine</string>
+    <string name="engine_default_tag">\u0020(default)</string>
+    <string name="engine_spinner_label">Recognition engine (multiple detected — pick one)</string>
+    <string name="model_spinner_label">Local recognition model</string>
+    <string name="model_follow_system">Follow system language (offline-first)</string>
+    <string name="model_state_fmt">%1$s · %2$s</string>
+    <string name="model_state_installed">installed, offline-ready</string>
+    <string name="model_state_pending">downloadable, not installed</string>
+    <string name="localmodel_count_fmt">%1$d on-device model(s) found</string>
+    <string name="localmodel_unavailable_fmt">On-device model list unavailable (%1$s); recognition still runs offline-first</string>
+    <string name="localmodel_hint">No downloadable on-device models listed by the engine; recognition still runs offline-first</string>
+    <string name="mic_settings_warning">⚠ Microphone permission not granted — voice input is disabled. Tap the button below to grant it in system settings.</string>
+    <string name="btn_grant_mic">Grant microphone permission</string>
+    <string name="mic_perm_title">Microphone permission required</string>
+    <string name="mic_perm_msg">Voice input needs the microphone permission. If the system dialog no longer appears (denied with \"don\'t ask again\"), grant it manually in system settings.</string>
+    <string name="btn_open_app_settings">Open permission settings</string>
     <string name="hint_api_url">API URL (e.g. https://api.openai.com/v1/audio/transcriptions)</string>
     <string name="hint_api_key">API key (optional)</string>
     <string name="hint_model">Model (e.g. whisper-1)</string>

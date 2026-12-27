@@ -17,14 +17,26 @@ import android.util.Log
  *  3. 语言固定 zh-CN（目标场景中文为主，MiBrain 对 zh-CN 支持最好）；
  *  4. 不带 EXTRA_PREFER_OFFLINE——MiBrain 离线包支持不完整，无网可能直接报网络错误；
  *  5. onPartialResults 往往不回调，不依赖中间结果（UI「聆听中…」占位即可）。
+ * T53：用户在设置里显式指定引擎时，优先按指定组件绑定。
  */
-class XiaomiVoiceRecognizer(activity: Activity) : SpeechRecognizerAdapter(activity) {
+class XiaomiVoiceRecognizer(
+    activity: Activity,
+    config: SpeechRecognitionConfig = SpeechRecognitionConfig(),
+) : SpeechRecognizerAdapter(activity, config) {
 
     /** 小米上可用性判定不可信：恒放行，失败由 onError/创建兜底提示，不会静默无反应。 */
     override fun preflight(): Boolean = true
 
     override fun createRecognizer(): SpeechRecognizer? {
-        // 系统登记了默认识别服务时按组件名直接绑定（绕开 isRecognitionAvailable 误判）
+        // ① 设置里指定了引擎 → 按组件绑定（不经系统默认判定）
+        resolveExplicitComponent()?.let { cn ->
+            try {
+                return SpeechRecognizer.createSpeechRecognizer(activity, cn)
+            } catch (e: Exception) {
+                Log.w(TAG, "按指定引擎绑定失败（$cn）：${e.message}")
+            }
+        }
+        // ② 系统登记的默认识别服务按组件名直接绑定（绕开 isRecognitionAvailable 误判）
         val flat = runCatching {
             Settings.Secure.getString(activity.contentResolver, VOICE_RECOGNITION_SERVICE_KEY)
         }.getOrNull()
@@ -38,10 +50,11 @@ class XiaomiVoiceRecognizer(activity: Activity) : SpeechRecognizerAdapter(activi
                 }
             }
         }
+        // ③ 兜底创建（可能收到 ERROR_CLIENT）
         return try {
             SpeechRecognizer.createSpeechRecognizer(activity)
         } catch (e: Exception) {
-            // 兜底创建仍失败：提示不静默无反应
+            // 仍失败：提示不静默无反应
             toast(R.string.recognizer_create_fail_fmt, e.message)
             null
         }

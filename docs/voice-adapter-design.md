@@ -191,3 +191,51 @@ Mac 端零改动（字段为自由文本，登记进设备目录/菜单栏展示
   仅平台标准库，且长录音/方言场景未出现；
 - 不做长语音连续听写：SpeechRecognizer 定位短句听写，连续场景由用户分段触发；
 - Mac/iOS 端不改动（iOS 端语音走 SFSpeechRecognizer，体系不同，适配器思路可复用）。
+
+## 11. T53 增量：引擎/模型选择与麦克风权限引导（1.6-t53）
+
+在 T52 适配器架构之上，把「本地语音」的选择权交给用户，并补齐权限引导。
+
+### 11.1 语音模式三选一（设置页）
+
+| 模式 | 单选项文案 | 行为 |
+|---|---|---|
+| `BUILTIN` | 内置语音识别（xxx引擎） | 系统 SpeechRecognizer 路径（T52 适配器），可选引擎 |
+| `LOCAL_MODEL` | 本地识别模型 | 同一引擎但强制 `EXTRA_PREFER_OFFLINE` + 可指定模型语言 |
+| `CLOUD` | 云端转写 | 录音 → WAV → OpenAI 兼容接口（原样） |
+
+- 存储沿用 `voiceEngine` 键；core 新增 `VoiceMode`（纯逻辑可单测），遗留值
+  `"local"` 读作 `BUILTIN`——老用户升级后识别路径不变（有 JVM 单测钉死）。
+- 运行配置经 `SpeechRecognitionConfig`（enginePkg / languageTag / preferOffline，
+  三者缺省回退适配器默认）传入适配器，T52 的默认行为全部保留。
+
+### 11.2 引擎选择（BUILTIN 顶部项）
+
+- `VoiceEngines.list()`：经 `<queries>` 声明发现本机全部 RecognitionService 提供者
+  （厂商本地化标签、启用状态、是否系统默认）；**仅检测到 ≥2 个可用引擎时显示下拉框**。
+- 下拉框首项固定「系统默认引擎」（存空值 = 不显式绑定，走 T52 兜底链路），其余为
+  各引擎；选定后 `VoiceEngines.resolve()` 解析组件名，适配器按组件直接绑定
+  （不经系统默认判定；两个适配器的 createRecognizer 均支持）。
+- 单选项文案动态显示生效引擎名：设置指定 > 系统默认登记 > 第一个可用引擎。
+
+### 11.3 本地识别模型（LOCAL_MODEL 下拉框）
+
+- 枚举本机离线识别模型用平台标准途径：API 33+ `SpeechRecognizer.checkRecognitionSupport`
+  → `RecognitionSupport`（`installedOnDeviceLanguages`/`pendingOnDeviceLanguages`，
+  均为 BCP47 tag 列表；显示名经 `Locale.forLanguageTag` 还原）。
+- 下拉框首项固定「跟随系统语言（离线优先）」；已装模型排在可下载模型之前，每项标注状态。
+- 低版本（<API 33）、引擎不支持或 4 秒超时不回调 → 仅保留首项并给出说明
+  （模式本身仍以 EXTRA_PREFER_OFFLINE 请求引擎离线识别，不受枚举能力影响）。
+- 注意：`RecognitionSupportCallback` 除了 `onSupportResult` 还有抽象方法 `onError`，
+  查询过程中的识别错误经同 `SpeechRecognizer` 的 `RecognitionListener.onError` 回报，
+  两处都按兜底收尾并销毁 recognizer。
+
+### 11.4 麦克风权限引导（两处）
+
+- **投屏页**：开始语音前缺权限 → 首次仍走系统授权弹窗；被拒（含「不再询问」，
+  用 `shouldShowRequestPermissionRationale` 判定）→ 弹「需要麦克风权限」对话框，
+  「去权限设置」按钮跳本应用系统应用详情页（`ACTION_APPLICATION_DETAILS_SETTINGS`，
+  `VoiceEngines.appPermissionSettings`）；授权回调被拒同样弹该对话框。
+- **设置页**：进入即检查，缺权限时在页面顶部显示红色警告行 + 「去授权麦克风」按钮
+  （同一跳转）。
+

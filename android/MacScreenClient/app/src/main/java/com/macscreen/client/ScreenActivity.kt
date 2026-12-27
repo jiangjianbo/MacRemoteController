@@ -38,6 +38,7 @@ import com.macscreen.core.SocketTransport
 import com.macscreen.core.TwoFingerTracker
 import com.macscreen.core.voice.CloudTranscriber
 import com.macscreen.core.voice.VoiceAdapterKind
+import com.macscreen.core.voice.VoiceMode
 import com.macscreen.core.voice.VoiceRecognizer
 import com.macscreen.core.voice.WavEncoder
 
@@ -957,13 +958,19 @@ class ScreenActivity : Activity() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             pendingVoiceStart = true
-            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 200)
+            // 曾被拒绝（含「不再询问」，系统不再弹授权窗）：给提示 + 跳权限设置按钮
+            if (shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
+                showMicPermissionDialog()
+            } else {
+                requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 200)
+            }
             return false
         }
-        if (app.settings.voiceEngine == "local") {
-            // T52：小米适配器自带兜底（isRecognitionAvailable 在小米上不可信，可按组件
-            // 直连 MiBrain），严格环境诊断会把它误拦，故仅通用适配器走诊断门禁
-            if (app.voiceAdapterKind != VoiceAdapterKind.XIAOMI) {
+        if (app.settings.voiceMode != VoiceMode.CLOUD) {
+            // T53：诊断门禁仅拦「未指定引擎的通用适配器」——小米适配器与显式指定引擎
+            // 都自带按组件绑定的兜底，严格诊断（与 isRecognitionAvailable 同源）会误拦
+            if (app.voiceAdapterKind != VoiceAdapterKind.XIAOMI &&
+                app.settings.builtinEnginePkg.isBlank()) {
                 // 环境诊断：无识别服务/未设默认/组件被禁用都会在此拦截并给出针对性指导
                 val env = VoiceDiagnoser.diagnose(this)
                 if (!env.usable) {
@@ -973,7 +980,9 @@ class ScreenActivity : Activity() {
             }
             syncVoiceButtons()
             voiceRecognizer?.destroy()
-            val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind)
+            val config = SpeechRecognitionConfig.forMode(app.settings.voiceMode,
+                app.settings.builtinEnginePkg, app.settings.localModelTag)
+            val recognizer = VoiceRecognizerFactory.create(this, app.voiceAdapterKind, config)
             voiceRecognizer = recognizer
             recognizer.start { text -> onVoiceResult(text) }
             recording = true
@@ -1046,7 +1055,7 @@ class ScreenActivity : Activity() {
         syncVoiceButtons()
         // 误触保护：开始后极快结束录不到有效内容
         if (heldMs < 400) toastMsg(getString(R.string.voice_too_short))
-        if (app.settings.voiceEngine == "local") {
+        if (app.settings.voiceMode != VoiceMode.CLOUD) {
             voiceRecognizer?.stop()
             // 厂商 ROM 兜底：8 秒内没有结果/错误回调就销毁 recognizer 并提示，
             // 避免状态卡死导致话筒"按了没反应"
@@ -1072,7 +1081,8 @@ class ScreenActivity : Activity() {
             if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 startVoice()
             } else {
-                toastMsg(getString(R.string.mic_permission_needed))
+                // 拒绝授权：弹提示 + 「去权限设置」按钮（「不再询问」时这是唯一入口）
+                showMicPermissionDialog()
                 syncVoiceButtons()
             }
         }
@@ -1084,6 +1094,20 @@ class ScreenActivity : Activity() {
                 toastMsg(getString(R.string.storage_permission_needed))
             }
         }
+    }
+
+    /** 麦克风权限引导对话框（T53）：提示 + 「去权限设置」跳本应用系统设置页。 */
+    private fun showMicPermissionDialog() {
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(getString(R.string.mic_perm_title))
+            .setMessage(getString(R.string.mic_perm_msg))
+            .setPositiveButton(getString(R.string.btn_open_app_settings)) { _, _ ->
+                runCatching { startActivity(VoiceEngines.appPermissionSettings(this)) }
+                    .onFailure { toastMsg(getString(R.string.open_settings_fail)) }
+            }
+            .setNegativeButton(getString(R.string.action_ok), null)
+            .create()
+        if (!isFinishing) dialog.show()
     }
 
     /** 本地识别环境不可用时的诊断对话框：诊断详情 + 指导 + 「去处理」/「改用云端」。 */

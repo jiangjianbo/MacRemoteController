@@ -1,6 +1,7 @@
 package com.macscreen.client
 
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -14,10 +15,11 @@ import com.macscreen.core.voice.VoiceRecognizer
 /**
  * 本地语音适配器基类（T52 适配器模式）：封装 SpeechRecognizer 的创建/监听/回调样板，
  * 子类只定制四个差异点——可用性预检、创建方式、识别语言、是否优先离线。
- * start 后开始聆听，stop 结束（自动检测说完）；识别语言由子类决定。
+ * T53：start 可携带运行配置（指定引擎/语言/离线优先），缺省时保持 T52 默认行为。
  */
 abstract class SpeechRecognizerAdapter(
     protected val activity: Activity,
+    private val config: SpeechRecognitionConfig = SpeechRecognitionConfig(),
     private val handler: Handler = Handler(Looper.getMainLooper()),
 ) : VoiceRecognizer, RecognitionListener {
 
@@ -30,10 +32,10 @@ abstract class SpeechRecognizerAdapter(
     /** 创建底层 recognizer；返回 null = 创建失败（实现内需已给出提示）。 */
     protected abstract fun createRecognizer(): SpeechRecognizer?
 
-    /** 识别语言（BCP47，如 zh-CN / en-US）。 */
+    /** 识别语言（BCP47，如 zh-CN / en-US）——配置未指定时的默认值。 */
     protected abstract fun languageTag(): String
 
-    /** 是否携带 EXTRA_PREFER_OFFLINE（离线语言包优先）。 */
+    /** 是否携带 EXTRA_PREFER_OFFLINE（离线语言包优先）——配置未指定时的默认值。 */
     protected abstract fun preferOffline(): Boolean
 
     final override fun start(onResult: (String) -> Unit) {
@@ -53,8 +55,9 @@ abstract class SpeechRecognizerAdapter(
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag())
-                if (preferOffline()) {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE,
+                    config.languageTag.ifBlank { languageTag() })
+                if (config.preferOffline ?: preferOffline()) {
                     putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 }
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
@@ -105,6 +108,10 @@ abstract class SpeechRecognizerAdapter(
         val msg = if (arg != null) activity.getString(resId, arg) else activity.getString(resId)
         Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
     }
+
+    /** 设置里指定引擎（builtinEnginePkg）时的绑定组件；未指定/找不到返回 null。 */
+    protected fun resolveExplicitComponent(): ComponentName? =
+        VoiceEngines.resolve(activity, config.enginePkg)
 
     /** 本地化错误文案（与原 LocalVoiceRecognizer 映射一致）。 */
     protected fun errorMessage(error: Int): String = when (error) {

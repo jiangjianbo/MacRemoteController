@@ -10,6 +10,7 @@ import com.macscreen.core.voice.CloudTranscriberConfig
 import com.macscreen.core.voice.RomProfile
 import com.macscreen.core.voice.VoiceAdapterKind
 import com.macscreen.core.voice.VoiceAdapterSelector
+import com.macscreen.core.voice.VoiceMode
 
 /** 全局状态：连接单例 + 设置。 */
 class ClientApp : Application() {
@@ -116,10 +117,24 @@ class AppSettings(private val prefs: SharedPreferences) {
         prefs.edit().putString("savedMacs", SavedMac.listToJson(rest)).apply()
     }
 
-    /** 语音引擎：local（本地 SpeechRecognizer）或 cloud（云端大模型转写）。 */
-    var voiceEngine: String
-        get() = prefs.getString("voiceEngine", "local") ?: "local"
-        set(v) { prefs.edit().putString("voiceEngine", v).apply() }
+    /**
+     * 语音模式（T53）：builtin（内置语音识别）/ localmodel（本地识别模型）/
+     * cloud（云端转写）。存储沿用 voiceEngine 键；遗留 "local"（原本地识别）
+     * 读作 builtin，保证老用户升级后行为不变。
+     */
+    var voiceMode: VoiceMode
+        get() = VoiceMode.fromStored(prefs.getString("voiceEngine", null))
+        set(v) { prefs.edit().putString("voiceEngine", v.storageValue).apply() }
+
+    /** 内置语音识别指定引擎包名（T53）；"" = 系统默认引擎。 */
+    var builtinEnginePkg: String
+        get() = prefs.getString("builtinEnginePkg", "") ?: ""
+        set(v) { prefs.edit().putString("builtinEnginePkg", v).apply() }
+
+    /** 本地识别模型语言 tag（T53）；"" = 跟随系统语言（离线优先）。 */
+    var localModelTag: String
+        get() = prefs.getString("localModelTag", "") ?: ""
+        set(v) { prefs.edit().putString("localModelTag", v).apply() }
 
     var cloudUrl: String
         get() = prefs.getString("cloudUrl", "") ?: ""

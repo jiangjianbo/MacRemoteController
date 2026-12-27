@@ -9,7 +9,10 @@ import java.util.Locale
  * 默认识别服务的设备。沿用原 LocalVoiceRecognizer 行为：严格可用性判定 + 跟随系统
  * 语言 + 优先离线（可用离线语言包时免流量）。
  */
-class SystemVoiceRecognizer(activity: Activity) : SpeechRecognizerAdapter(activity) {
+class SystemVoiceRecognizer(
+    activity: Activity,
+    config: SpeechRecognitionConfig = SpeechRecognitionConfig(),
+) : SpeechRecognizerAdapter(activity, config) {
 
     override fun preflight(): Boolean {
         if (!SpeechRecognizer.isRecognitionAvailable(activity)) {
@@ -20,12 +23,22 @@ class SystemVoiceRecognizer(activity: Activity) : SpeechRecognizerAdapter(activi
         return true
     }
 
-    override fun createRecognizer(): SpeechRecognizer? = try {
-        SpeechRecognizer.createSpeechRecognizer(activity)
-    } catch (e: Exception) {
-        // 诊断通过但创建仍失败（个别 ROM 异常）：兜底提示，不静默无反应
-        toast(R.string.recognizer_create_fail_fmt, e.message)
-        null
+    override fun createRecognizer(): SpeechRecognizer? {
+        // T53：设置里指定了引擎则按组件绑定（绑定失败回退默认创建）
+        resolveExplicitComponent()?.let { cn ->
+            try {
+                return SpeechRecognizer.createSpeechRecognizer(activity, cn)
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "按指定引擎绑定失败（$cn）：${e.message}")
+            }
+        }
+        return try {
+            SpeechRecognizer.createSpeechRecognizer(activity)
+        } catch (e: Exception) {
+            // 诊断通过但创建仍失败（个别 ROM 异常）：兜底提示，不静默无反应
+            toast(R.string.recognizer_create_fail_fmt, e.message)
+            null
+        }
     }
 
     /** 识别语言跟随系统语言（BCP47）。 */

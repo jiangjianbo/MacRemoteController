@@ -87,8 +87,27 @@
 
     <string name="settings_title">语音设置</string>
     <string name="settings_desc">选择语音转文字引擎（识别后的文字进入投屏页输入框，可编辑后手动发送）</string>
-    <string name="engine_local">手机本地识别（离线，Android 内置）</string>
+    <string name="engine_local">本地识别模型（离线优先）</string>
     <string name="engine_cloud">云端大模型转写（OpenAI 兼容 / 自定义接口）</string>
+    <!-- T53：内置语音识别 + 引擎/模型选择 + 麦克风权限引导 -->
+    <string name="engine_builtin_fmt">内置语音识别（%1$s引擎）</string>
+    <string name="engine_label_default">系统</string>
+    <string name="engine_system_default">系统默认引擎</string>
+    <string name="engine_default_tag">（默认）</string>
+    <string name="engine_spinner_label">识别引擎（检测到多个，请选择）</string>
+    <string name="model_spinner_label">本地识别模型</string>
+    <string name="model_follow_system">跟随系统语言（离线优先）</string>
+    <string name="model_state_fmt">%1$s · %2$s</string>
+    <string name="model_state_installed">已安装 · 离线可用</string>
+    <string name="model_state_pending">可下载 · 未安装</string>
+    <string name="localmodel_count_fmt">检测到 %1$d 个本机模型</string>
+    <string name="localmodel_unavailable_fmt">引擎未提供本机模型清单（%1$s）；识别仍按「离线优先」进行</string>
+    <string name="localmodel_hint">引擎未列出可下载的本机模型；识别仍按「离线优先」进行</string>
+    <string name="mic_settings_warning">⚠ 未授予麦克风权限，语音功能不可用。点击下方按钮到系统设置开启。</string>
+    <string name="btn_grant_mic">去授权麦克风</string>
+    <string name="mic_perm_title">需要麦克风权限</string>
+    <string name="mic_perm_msg">语音输入需要麦克风权限。若系统授权弹窗不再出现（曾选「不再询问」），请到系统设置手动开启。</string>
+    <string name="btn_open_app_settings">去权限设置</string>
     <string name="hint_api_url">API 地址（如 https://api.openai.com/v1/audio/transcriptions）</string>
     <string name="hint_api_key">API Key（可留空）</string>
     <string name="hint_model">模型名（如 whisper-1）</string>

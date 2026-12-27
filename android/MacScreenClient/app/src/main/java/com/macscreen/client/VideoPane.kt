@@ -79,12 +79,16 @@ class VideoPane(context: Context) : FrameLayout(context) {
     }
 
     val h264View = TextureView(context).apply {
-        setBackgroundColor(Color.BLACK)
+        // TextureView 不支持背景 drawable：View.setBackgroundColor → setBackground 会抛
+        // UnsupportedOperationException（小米 HyperOS 真机实测，配对进入投屏页必闪退，T70）。
+        // 黑底由容器（下方 init 里 VideoPane 自身）提供：TextureView 首帧前透明，露容器黑底。
         surfaceTextureListener = surfaceListener
     }
     private val jpegView = JpegLayer(context)
 
     init {
+        // 容器黑底：两层视图首帧前透明时露黑，替代被禁用的 TextureView 背景（T70）
+        setBackgroundColor(Color.BLACK)
         // JPEG 在上层：非 H.264 态显示「等待画面」提示；H.264 态整体隐藏
         addView(h264View, LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

@@ -218,3 +218,9 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       （权威契约与实现/验证要点），README 语音说明与验证清单更新。versionCode 19
       （1.16-t65），dist APK+sidecar 已同步。:core:test + swift test 145 + iOS 37 +
       :app:assembleDebug 全过。
+- [x] T70 修复配对后立刻闪退（真机 Xiaomi 24117RK2CC / HyperOS 实测）：T64 VideoPane 对
+      TextureView 调 setBackgroundColor → View.setBackgroundColor → setBackground 抛
+      UnsupportedOperationException（TextureView 不支持背景 drawable），配对后进入投屏页即崩。
+      移除 TextureView 背景调用，黑底改由 VideoPane 容器（FrameLayout）提供。真机无线调试
+      验证：进入投屏页不再崩溃（logcat -b crash 无 FATAL、ScreenActivity 正常置顶、H.264
+      捕获正常启动），设备直连重连亦正常。

@@ -239,3 +239,55 @@ Mac 端零改动（字段为自由文本，登记进设备目录/菜单栏展示
 - **设置页**：进入即检查，缺权限时在页面顶部显示红色警告行 + 「去授权麦克风」按钮
   （同一跳转）。
 
+
+## 12. T60 增量：界面式识别与 MiBrain 5 秒硬限（1.12-t60）
+
+### 12.1 根因：HyperOS 要求「引擎应用在前台」才放行麦克风
+
+红米 K80（HyperOS 2 / Android 15）上，服务式 `SpeechRecognizer`（bind 引擎的
+`RecognitionService`）一点开始就报 `ERROR_INSUFFICIENT_PERMISSIONS`，而本应用的
+RECORD_AUDIO 完全正常。logcat 显示框架侧直接拒绝（AppOps "caller without permission"）：
+HyperOS 对麦克风做了「调用方前台」检查，后台的 MiBrain 服务进程不算前台。这也是
+T58「引擎缺麦克风权限」引导在本机无效的原因——引擎权限其实没缺。
+
+### 12.2 方案：改走引擎自带的识别界面（Activity）
+
+- `ActivityVoiceRecognizer`：用 `VoiceEngines.resolveActivity` 解析引擎包内
+  `android.speech.action.RECOGNIZE_SPEECH` Activity（MiBrain 为
+  `com.xiaomi.mibrain.speech/.asr.AsrActivity`），经透明跳板 `SpeechActivityProxy`
+  `startActivityForResult` 拉起并代收 `EXTRA_RESULTS`；进程被杀/配置变更有兜底。
+- 识别界面本身是前台 Activity，不受 12.1 的检查；实测能正常返回中文文本。
+- 引擎没有界面入口时回退到服务式 `XiaomiVoiceRecognizer`（绑定链共用
+  `preferredEnginePkg`：小米系引擎 → 系统登记的默认服务）。
+
+### 12.3 MiBrain 的 5 秒硬限（真机逆向 classes.dex / classes2.dex 得出）
+
+- `com.xiaomi.mibrain.speech.a.getDefaultConfig(Context)` 硬编码 AivsConfig：
+  `asr.recv_timeout=5`（秒）、`asr.max_audio_seconds=10`、`asr.enable_timeout=true`、
+  `asr.enable_partial_result=false`、`asr.vad_type=0`、`asr.minvoice=25`、`asr.minsil=10`、
+  `tts.recv_timeout=5`、`asr.lang=zh-CN`。
+- AIVS `TimeoutManager` 在收到 `SpeechRecognizer.Recognize` 时启动 DIALOG_START 定时器，
+  收到 `RecognizeResult` 才取消；到点抛 `onError code=50010004 msg=timeout at
+  stage:DIALOG_START` → `AsrActivity onError=1` → 返回空结果。
+- Intent extra（AsrService 只读 `phoneCallWakeUp`/`miref` 等）、系统设置、`PublicAsrActivity`
+  入口都改不了这个上限；同一后端、同一 5 秒机制。
+- 服务端只在检测到「说完停顿」后才回结果，所以：
+  - 短句 + 停顿 → 结果 5 秒内到达 → 成功；
+  - 连续说话不停顿 / 一直没说话 → 服务端不回 → 5.0 秒引擎定时器先到 → 返回空
+    （引擎弹窗报错后还会多停约 1.5 秒，本应用侧耗时 5~7 秒）。
+- 真机数据（18:27，用户持机）：「两个两个两个两个」3.3s、「三个三个三个」2.8s、
+  「四个四个四个四个」4.1s、「五个五个五个」2.9s 成功；静音与连续说均 6.3~6.9s 超时。
+
+### 12.4 空结果分类与文案
+
+`ActivityVoiceRecognizer.classify(text, resultCode, elapsedMs)`：
+`RESULT`（有文本）/ `CANCELED`（RESULT_CANCELED）/ `TIMEOUT`（空且 ≥4.7s，
+`TIMEOUT_THRESHOLD_MS`）/ `NO_SPEECH`（更早的空结果）。设置页测试弹窗与投屏页 toast
+据此提示：TIMEOUT 用 `test_fail_timeout_msg` / `voice_timeout_hint`（说明 5 秒上限 +
+「点击后立刻说短句、说完停顿」），NO_SPEECH 用 `test_fail_msg` / `no_voice_result`。
+
+### 12.5 边界与后续
+
+- 内置模式只适合 ≤4 秒的短指令；长听写请用「云端转写」/「本地大模型 API」模式
+  （本应用自己录音 30 秒上限，不经引擎）。
+- 可选 T61「分段连续听写」：引擎返回一段后自动再拉起下一段拼接，直到用户停止。

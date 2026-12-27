@@ -577,8 +577,8 @@ class SettingsActivity : Activity() {
         } else {
             AlertDialog.Builder(this)
                 .setTitle(getString(R.string.test_fail_title))
-                .setMessage(if (outcome == ActivityVoiceOutcome.LIKELY_TRUNCATED) {
-                    getString(R.string.test_fail_truncated_msg, 5)
+                .setMessage(if (outcome == ActivityVoiceOutcome.TIMEOUT) {
+                    getString(R.string.test_fail_timeout_msg, 5)
                 } else {
                     getString(R.string.test_fail_msg)
                 })

@@ -67,7 +67,7 @@
     <string name="cloud_not_configured">云端转写未配置：请到「语音与高级设置」填写 API 地址（Key 可留空），或改用本地识别</string>
     <string name="cloud_fail_fmt">云端转写失败：%1$s</string>
     <string name="no_voice_result">没有识别到语音内容，请再试一次</string>
-    <string name="voice_truncated_hint">说话超过系统语音引擎 5 秒上限被截断，请说短一点、说完就停顿</string>
+    <string name="voice_timeout_hint">引擎 5 秒内没出结果：请说短一点，说完就停顿</string>
     <string name="voice_no_result_fallback">语音识别没有返回结果（厂商语音服务可能不可用），建议到设置改用云端大模型转写</string>
     <string name="recognizer_create_fail_fmt">无法创建语音识别器（%1$s）。请改用云端大模型转写</string>
     <string name="local_no_service">本机没有语音识别服务。请安装 Google「Speech Recognition &amp; Synthesis」或改用云端转写</string>
@@ -128,7 +128,7 @@
     <string name="test_ok_fmt">识别结果：%1$s</string>
     <string name="test_fail_title">未识别到语音</string>
     <string name="test_fail_msg">没有识别到内容。请点击后立即说话：短句在 4 秒内说完并停顿，等弹窗自动关闭。也可能是引擎不支持当前语言——详见错误提示。</string>
-    <string name="test_fail_truncated_msg">没有识别到内容，而且本次聆听了约 %1$d 秒：系统语音引擎单次最多只听 5 秒，连续说太久会被截断。请说短一点，说完就停顿。</string>
+    <string name="test_fail_timeout_msg">系统语音引擎 %1$d 秒内没有返回结果。它单次最多只听 %1$d 秒，而且要检测到您「说完停顿」才出结果——一直没说话、或者说太久不停顿，都会这样。请点击后立刻说一个短句（4 秒内），说完就停顿。</string>
     <string name="test_timeout">等待识别结果超时</string>
     <string name="hint_api_url">API 地址（如 https://api.openai.com/v1/audio/transcriptions）</string>
     <string name="hint_api_key">API Key（可留空）</string>

@@ -75,7 +75,7 @@
       ActivityVoiceRecognizer——透明 SpeechActivityProxy 跳拉起引擎自带 RECOGNIZE_SPEECH
       Activity（如 MiBrain .asr.AsrActivity）代收结果，绕过 HyperOS「引擎前台才放行麦克风」
       检查；引擎无界面入口时回退服务式 XiaomiVoiceRecognizer（绑定链收敛为
-      preferredEnginePkg：小米系引擎 → 系统登记默认服务）；空结果区分「没说话」与
-      「说太久被引擎 5 秒上限截断」（lastOutcome=LIKELY_TRUNCATED 时投屏页/设置页
-      给针对性提示）；manifest 补 RECOGNIZE_SPEECH queries 与跳板 Activity 声明；
+      preferredEnginePkg：小米系引擎 → 系统登记默认服务）；空结果分类（lastOutcome：RESULT/CANCELED/
+      TIMEOUT≥4.7s/NO_SPEECH，TIMEOUT 时说明引擎 5 秒硬限 + 「立刻说短句、说完停顿」）；
+      真机逆向确认 MiBrain asr.recv_timeout=5 写死、服务端只在检测到停顿后回结果；manifest 补 RECOGNIZE_SPEECH queries 与跳板 Activity 声明；
       versionCode 15（1.12-t60），dist APK+sidecar 已同步。

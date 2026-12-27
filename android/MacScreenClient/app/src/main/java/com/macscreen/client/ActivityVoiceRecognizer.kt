@@ -10,7 +10,7 @@ import android.speech.RecognizerIntent
 import com.macscreen.core.voice.VoiceRecognizer
 
 /** 一次界面式识别的结束方式（供调用方给针对性提示，见 [ActivityVoiceRecognizer.classify]） */
-enum class ActivityVoiceOutcome { RESULT, NO_SPEECH, LIKELY_TRUNCATED, CANCELED }
+enum class ActivityVoiceOutcome { RESULT, NO_SPEECH, TIMEOUT, CANCELED }
 
 /**
  * 界面式识别适配器（T60）：不用 SpeechRecognizer 绑定服务，而是拉起引擎自带的
@@ -84,17 +84,18 @@ class ActivityVoiceRecognizer private constructor(
          * 判定空结果的性质（T60 真机逆向 MiBrain 5.x 得出，详见 docs/voice-adapter-design.md §12）：
          * 小米 MiBrain 云识别把单次会话硬限在 5 秒（AivsConfig asr.recv_timeout=5，引擎内写死，
          * Intent extra / 系统设置都改不了），且服务端只在检测到「说完停顿」后才回结果：
-         * - 用户连续说话不停顿、超过 ~5s → 结果在 5.0s 处才到，与引擎定时器赛跑多败 → 约 5s 返回空；
-         * - 无人说话 → 服务端约 4.2s 回空结果。
-         * 因此按耗时把两种「空结果」分开，给用户准确的下一步提示。
+         * - 短句 + 停顿 → 结果在 5 秒内到达 → 成功；
+         * - 一直没说话 / 连续说话不停顿 → 服务端不回结果，5.0s 引擎定时器先到 → 约 5~7s 返回空；
+         * - 服务端判定无有效语音而提前回空（如只有环境噪声）→ 更早返回空。
+         * 引擎报错后弹窗还会多停约 1.5s 才关，所以本应用侧耗时典型为 5~7s。
          */
-        private const val TRUNCATED_THRESHOLD_MS = 4_700L
+        private const val TIMEOUT_THRESHOLD_MS = 4_700L
 
         fun classify(text: String, resultCode: Int, elapsedMs: Long): ActivityVoiceOutcome = when {
             text.isNotBlank() -> ActivityVoiceOutcome.RESULT
             // 本适配器 cancel()/拉起失败走 RESULT_CANCELED；用户在引擎弹窗里取消也归此类
             resultCode == Activity.RESULT_CANCELED -> ActivityVoiceOutcome.CANCELED
-            elapsedMs >= TRUNCATED_THRESHOLD_MS -> ActivityVoiceOutcome.LIKELY_TRUNCATED
+            elapsedMs >= TIMEOUT_THRESHOLD_MS -> ActivityVoiceOutcome.TIMEOUT
             else -> ActivityVoiceOutcome.NO_SPEECH
         }
 

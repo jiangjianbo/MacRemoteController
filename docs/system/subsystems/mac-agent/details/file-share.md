@@ -6,8 +6,8 @@
 
 手机侧无数据线/商店渠道时，经局域网直接从 Mac 下载构建产物（默认 APK，也可任意文件）。
 
-- 独立极小 HTTP 服务，端口 = **主端口 + 1**（默认 9701）；`--no-fileshare` 关闭；找到可分享文件时才实际提供下载。
-- `logs/agent-info.json` 的 `shareUrl`（`http://<ip>:9701/file`）与 `shareFile`（本机路径）记录当前状态。
+- 独立极小 HTTP 服务，端口 = **主端口 + 1**（默认 6608）；`--no-fileshare` 关闭；找到可分享文件时才实际提供下载。
+- `logs/agent-info.json` 的 `shareUrl`（`http://<ip>:6608/file`）与 `shareFile`（本机路径）记录当前状态。
 
 ## 2. HTTP 行为规格
 
@@ -21,17 +21,27 @@
 - 与主 TCP 服务**共用同一 LANGuard 策略**：仅回环/同网段放行，公网/异网段一律拒绝。
 - 单文件语义：无目录列举、无路径参数，下载面恒为一个文件——不构成文件系统读取面。
 
-## 4. APK 分发与版本提示链路（T46）
+## 4. APK 分发与版本提示链路（T46/T80）
 
 ```
 build.sh 构建 APK
    └─ aapt 提取 versionName/versionCode → dist/apk-version.json（sidecar）
-Mac 分享的是 APK 且 sidecar 存在
-   └─ hello-ack 附 apkVersion/apkCode/apkPort
-手机 ApkUpdater 比较本地 versionCode → 新则提示，点击即经 /file 下载安装
+
+debug Mac（本地构建产物）
+   └─ resolveDefaultShareFile：先查可执行文件同目录 APK，再向上查找 dist/ 与 Android 构建输出
+   └─ 分享的是 APK 且 sidecar 存在 → hello-ack 附 apkVersion/apkCode/apkPort
+   └─ 手机 ApkUpdater 经 http://<Mac>:<apkPort>/file 下载安装
+
+release Mac（GitHub 最新 Release）
+   └─ 后台查询 GitHub latest release，缓存版本与资产 URL（默认 10 分钟刷新）
+   └─ hello-ack 附 apkVersion/apkCode/apkUrl（GitHub APK 资产直链）
+   └─ 手机 ApkUpdater 直接经 apkUrl 下载安装
+
+iOS（独立检查）
+   └─ 连接后查询 GitHub latest release，tag 版本 > 本地版本 → 顶部更新横幅 → 打开 Release 页
 ```
 
-老客户端不认识 apk* 字段（可选字段演进），自然降级为不提示；sidecar 缺失时同样不下发。
+老客户端不认识 apk* 字段（可选字段演进），自然降级为不提示；sidecar 缺失或 GitHub 查询失败时同样不下发。
 
 ## 5. 二维码入口
 

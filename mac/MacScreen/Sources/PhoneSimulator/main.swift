@@ -6,7 +6,7 @@ import MacScreenCore
 //
 // 用法:
 //   PhoneSimulator --info-file PATH [--steps full|basic] [--bad-token]
-//   PhoneSimulator --host 127.0.0.1 --port 9700 --token XXXX [--bad-token]
+//   PhoneSimulator --host 127.0.0.1 --port 6607 --token XXXX [--bad-token]
 //
 // 退出码 0 = 全部断言通过。
 
@@ -166,7 +166,7 @@ final class Simulator {
 
 struct SimArgs {
     var host = "127.0.0.1"
-    var port: UInt16 = 9700
+    var port: UInt16 = 6607
     var token = ""
     var badToken = false
     var scenario = "full"

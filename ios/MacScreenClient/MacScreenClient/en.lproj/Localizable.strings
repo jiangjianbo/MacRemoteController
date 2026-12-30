@@ -19,7 +19,7 @@
 "status_line" = "Status";
 "status_idle" = "Idle";
 "field_host" = "Host";
-"field_port" = "Port (default 9700)";
+"field_port" = "Port (default 6607)";
 "field_token" = "Pairing token";
 "pair_qr" = "Scan pairing QR code";
 "connect" = "Connect";
@@ -76,3 +76,7 @@
 "cd_close" = "Close";
 "qr_hint" = "Scan the pairing QR code shown on the Mac";
 "my_macs_delete" = "Delete";
+
+/* T81 update banner */
+"update_banner_fmt" = "New version %@ available · Update now";
+"cd_update" = "Update app";

@@ -6,7 +6,7 @@
 
 ## 1. 传输与帧格式
 
-传输层为 TCP，一端监听（默认端口 9700，另端口=主端口+1 为文件分享 HTTP）。消息为「帧」，字节布局：
+传输层为 TCP，一端监听（默认端口 **6607**，可通过设置/`--port` 覆盖；另端口=主端口+1 为文件分享 HTTP）。debug 构建端口冲突时可自动浮动，release 构建必须使用默认/配置端口。消息为「帧」，字节布局：
 
 ```
 偏移  长度  内容
@@ -49,7 +49,7 @@ UTF-8、单层 JSON 对象；请求带 `op`，响应原样回带 `op`；请求�
 
 | op | 字段 | 语义 |
 |---|---|---|
-| `hello-ack` | `{ok, protocol, serverName, mock, deviceToken?, macModel?, apkVersion?, apkCode?, apkPort?}` | 握手应答。deviceToken/macModel 仅在配对签发/设备记忆时下发；apkVersion/apkCode/apkPort 仅当分享的是 APK 且 apk-version.json sidecar 存在时下发（见 §5），老客户端无这些字段 |
+| `hello-ack` | `{ok, protocol, serverName, mock, deviceToken?, macModel?, apkVersion?, apkCode?, apkPort?, apkUrl?}` | 握手应答。deviceToken/macModel 仅在配对签发/设备记忆时下发；apkVersion/apkCode 为可更新 APK 的版本；下载地址二选一：debug Mac 经本地文件分享下发 `apkPort`（GET `/file`），release Mac 从 GitHub 最新 Release 取得 `apkUrl`（绝对 HTTPS 下载地址）。见 §5，老客户端无这些字段 |
 | `error` | `{code, message}` | 错误；错误码是跨端契约，客户端按码本地化文案 |
 | `pong` | — | ping 应答 |
 | `status` | `{...}` | get-status 应答 |
@@ -81,7 +81,12 @@ macscreen://connect?host=<ip>&port=<port>&token=<32hex>&name=<名称>&k=<64hex �
 ## 5. 版本兼容与 APK 分发字段
 
 - 协议 v1 内演进采用**可选字段**：新增字段一律可缺省，老客户端忽略未知字段（hello-ack 的 deviceToken/macModel/apk* 即按此演进）。
-- **APK 版本 sidecar**：`build.sh` 构建 APK 时用 aapt 提取 versionName/versionCode 写入 `dist/apk-version.json`；Mac 端分享的文件是 APK 且 sidecar 存在时，hello-ack 附带 `apkVersion/apkCode/apkPort`；手机端（`ApkUpdater`）据此比较本地版本，提示经文件分享服务下载新 APK（T46）。老 APK 不认识这些字段，自然降级为不提示。
+- **APK 版本 sidecar**：`build.sh` 构建 APK 时用 aapt 提取 versionName/versionCode 写入 `dist/apk-version.json`；Release 附件同时发布 APK 与 `apk-version.json`。
+- **更新源（T80）**：
+  - **debug Mac**：从自身可执行文件同目录/向上查找构建产物 APK 与 sidecar，hello-ack 附带 `apkVersion/apkCode/apkPort`，手机经本地文件分享服务下载（T46）。
+  - **release Mac**：后台查询 GitHub 最新 Release（`api.github.com/repos/jiangjianbo/MacRemoteController/releases/latest`），读取 `apk-version.json` 资产与 APK 资产下载地址，hello-ack 附带 `apkVersion/apkCode/apkUrl`；手机直接经该 URL 下载 APK。
+  - **iOS**：不依赖 Mac 下发，连接后直接查询同一 GitHub 最新 Release，按 tag 版本号与本地 `CFBundleShortVersionString` 比较，有新版本时展示更新横幅并打开 Release 页面（当前发布产物为模拟器包，无 IPA）。
+- Android 端 `ApkUpdater` 优先使用 `apkUrl`，否则用 `http://<Mac host>:<apkPort>/file`；按 `apkCode` 比较本地 versionCode 后提示更新。老 APK 不认识这些字段，自然降级为不提示。
 
 ## 6. 演进约束（修改本协议时必读）
 

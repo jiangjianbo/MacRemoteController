@@ -176,15 +176,15 @@ final class GestureClassifierTests: XCTestCase {
 
 final class PairingUriTests: XCTestCase {
     func testParseFull() {
-        let info = PairingUri.parse("macscreen://connect?host=192.168.1.5&port=9700&token=abc123&name=My%20Mac")
+        let info = PairingUri.parse("macscreen://connect?host=192.168.1.5&port=6607&token=abc123&name=My%20Mac")
         XCTAssertEqual(info?.host, "192.168.1.5")
-        XCTAssertEqual(info?.port, 9700)
+        XCTAssertEqual(info?.port, 6607)
         XCTAssertEqual(info?.token, "abc123")
         XCTAssertEqual(info?.name, "My Mac")
     }
 
     func testNameDefaultsToMac() {
-        let info = PairingUri.parse("macscreen://connect?host=10.0.0.2&port=9700&token=t")
+        let info = PairingUri.parse("macscreen://connect?host=10.0.0.2&port=6607&token=t")
         XCTAssertEqual(info?.name, "Mac")
     }
 
@@ -194,9 +194,9 @@ final class PairingUriTests: XCTestCase {
     }
 
     func testRequiresHostPortToken() {
-        XCTAssertNil(PairingUri.parse("macscreen://connect?host=1.2.3.4&port=9700"))
+        XCTAssertNil(PairingUri.parse("macscreen://connect?host=1.2.3.4&port=6607"))
         XCTAssertNil(PairingUri.parse("macscreen://connect?host=1.2.3.4&token=t"))
-        XCTAssertNil(PairingUri.parse("macscreen://connect?port=9700&token=t"))
+        XCTAssertNil(PairingUri.parse("macscreen://connect?port=6607&token=t"))
         XCTAssertNil(PairingUri.parse("macscreen://connect?host=1.2.3.4&port=abc&token=t"))
     }
 }
@@ -339,7 +339,7 @@ final class VoiceCodecTests: XCTestCase {
 
     func testSavedMacCodecRoundTrip() {
         let items = [
-            SavedMac(host: "192.168.1.5", port: 9700, name: "Mac1",
+            SavedMac(host: "192.168.1.5", port: 6607, name: "Mac1",
                      deviceToken: "tok-1", macModel: "MacBookPro16,1", lastSeenMs: 200),
             SavedMac(host: "10.0.0.2", port: 9730, name: "Mac2",
                      deviceToken: "tok-2", lastSeenMs: 100),
@@ -353,7 +353,7 @@ final class VoiceCodecTests: XCTestCase {
         XCTAssertEqual(SavedMac.listFromData(nil), [])
 
         // 删除 = 过滤后重编码
-        let after = back.filter { !($0.host == "192.168.1.5" && $0.port == 9700) }
+        let after = back.filter { !($0.host == "192.168.1.5" && $0.port == 6607) }
         XCTAssertEqual(SavedMac.listFromData(SavedMac.listToData(after)).first?.deviceToken, "tok-2")
     }
 
@@ -364,17 +364,17 @@ final class VoiceCodecTests: XCTestCase {
         let store = SavedMacStore(defaults: d)
 
         XCTAssertEqual(store.all().count, 0)
-        store.save(SavedMac(host: "h1", port: 9700, name: "A", deviceToken: "t1"))
+        store.save(SavedMac(host: "h1", port: 6607, name: "A", deviceToken: "t1"))
         store.save(SavedMac(host: "h2", port: 9730, name: "B", deviceToken: "t2"))
         XCTAssertEqual(store.all().count, 2)
 
         // 同 host+port 再次保存 = 更新（不重复）
-        store.save(SavedMac(host: "h1", port: 9700, name: "A2", deviceToken: "t1-new"))
+        store.save(SavedMac(host: "h1", port: 6607, name: "A2", deviceToken: "t1-new"))
         XCTAssertEqual(store.all().count, 2)
         XCTAssertEqual(store.all().first { $0.host == "h1" }?.deviceToken, "t1-new")
 
         // 删除
-        store.remove(host: "h1", port: 9700)
+        store.remove(host: "h1", port: 6607)
         XCTAssertEqual(store.all().map { $0.deviceToken }, ["t2"])
     }
 
@@ -416,9 +416,9 @@ final class VoiceCodecTests: XCTestCase {
 
     func testPairingUriCarriesPairKey() {
         let key = String(repeating: "c", count: 64)
-        let info = PairingUri.parse("macscreen://connect?host=h&port=9700&token=t&name=Mac&k=\(key)")!
+        let info = PairingUri.parse("macscreen://connect?host=h&port=6607&token=t&name=Mac&k=\(key)")!
         XCTAssertEqual(info.pairKey, key)
-        let noKey = PairingUri.parse("macscreen://connect?host=h&port=9700&token=t")!
+        let noKey = PairingUri.parse("macscreen://connect?host=h&port=6607&token=t")!
         XCTAssertEqual(noKey.pairKey, "", "异常 QR 无密钥 → 上层应拒绝连接")
     }
 

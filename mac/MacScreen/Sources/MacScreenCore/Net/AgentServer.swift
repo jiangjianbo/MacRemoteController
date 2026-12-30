@@ -3,7 +3,12 @@ import Network
 
 /// TCP 服务器：NWListener + Bonjour 自动发现（系统内置 `_macscreen._tcp`）。
 public final class AgentServer {
+    /// 首选监听端口（settings/--port）。
     public let port: UInt16
+    /// 实际绑定端口（端口浮动时可能与首选端口不同；启动前为 0）。
+    public private(set) var boundPort: UInt16 = 0
+    /// debug 构建端口冲突时允许自动浮动到系统分配端口（T79）；release 固定端口。
+    public let allowPortFloating: Bool
     public let enableBonjour: Bool
     public private(set) var stateDescription = "stopped"
 
@@ -27,8 +32,10 @@ public final class AgentServer {
                 registry: SessionRegistry,
                 enableBonjour: Bool = true,
                 devices: DeviceDirectory? = nil,
-                macModel: String = "") {
+                macModel: String = "",
+                allowPortFloating: Bool = false) {
         self.port = port
+        self.allowPortFloating = allowPortFloating
         self.serviceName = serverName
         self.lanGuard = lanGuard
         self.tokenStore = tokenStore
@@ -40,9 +47,22 @@ public final class AgentServer {
     }
 
     public func start() throws {
-        guard let portValue = NWEndpoint.Port(rawValue: port) else {
+        do {
+            try startListener(on: port)
+        } catch {
+            // debug 构建：首选端口冲突时自动浮动到系统分配端口（T79）。
+            // release 构建 allowPortFloating=false，直接向上抛错（启动失败并报错）。
+            guard allowPortFloating, port != 0 else { throw error }
+            Log.i("端口 \(port) 监听失败（\(error)），debug 构建自动浮动端口")
+            try startListener(on: 0)
+        }
+    }
+
+    /// 在指定端口启动监听；0 = 系统分配端口。失败抛出错误且不留下半启动的 listener。
+    private func startListener(on bindPort: UInt16) throws {
+        guard let portValue = NWEndpoint.Port(rawValue: bindPort) else {
             throw NSError(domain: "macscreen", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "非法端口 \(port)"])
+                          userInfo: [NSLocalizedDescriptionKey: "非法端口 \(bindPort)"])
         }
         let listener = try NWListener(using: .tcp, on: portValue)
         if enableBonjour {
@@ -60,11 +80,14 @@ public final class AgentServer {
             var error: Error?
         }
         let box = StartBox()
+        self.listener = listener
         listener.stateUpdateHandler = { [weak self] state in
             switch state {
             case .ready:
+                let actual = listener.port?.rawValue ?? bindPort
+                self?.boundPort = actual
                 self?.stateDescription = "ready"
-                Log.i("服务器就绪 port=\(self?.port ?? 0) bonjour=\(self?.enableBonjour ?? false)")
+                Log.i("服务器就绪 port=\(actual) bonjour=\(self?.enableBonjour ?? false)")
                 box.sem.signal()
             case .failed(let error):
                 self?.stateDescription = "failed: \(error)"
@@ -86,16 +109,17 @@ public final class AgentServer {
         listener.newConnectionHandler = { [weak self] nw in
             self?.accept(nw)
         }
-        self.listener = listener
         listener.start(queue: queue)
 
         if box.sem.wait(timeout: .now() + 3) == .timedOut {
             listener.cancel()
+            self.listener = nil
             throw NSError(domain: "macscreen", code: 3,
                           userInfo: [NSLocalizedDescriptionKey: "监听启动超时（3s）"])
         }
         if let error = box.error {
             listener.cancel()
+            self.listener = nil
             throw error
         }
     }
@@ -117,6 +141,7 @@ public final class AgentServer {
     public func stop() {
         listener?.cancel()
         listener = nil
+        boundPort = 0
         stateDescription = "stopped"
     }
 }

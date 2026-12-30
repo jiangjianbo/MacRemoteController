@@ -64,7 +64,7 @@
 
 ## 4. 通信协议（v1）
 
-传输：TCP，一端监听（默认 9700），另一端连接。消息为「帧」：
+传输：TCP，一端监听（默认 6607，可在设置/`--port` 修改；debug 构建端口冲突可自动浮动，release 固定使用默认/配置端口），另一端连接。消息为「帧」：
 
 ```
 偏移  长度  内容
@@ -97,10 +97,11 @@ T51 握手上报，登记进设备目录并在菜单栏设备列表展示；直�
 logs/phone-logs/<设备名>-<deviceId 前8位>.log，每批首行带时间戳，超 1MB 轮转 .old；
 单批上限 256KB，未启用时回 log-upload-disabled)。
 
-Mac→手机：`hello-ack{ok,protocol,serverName,mock,deviceToken?,macModel?,apkVersion?,apkCode?,apkPort?}`
-(deviceToken/macModel 仅在配对签发/支持设备记忆时下发；apkVersion/apkCode/apkPort 仅在
-分享的是 APK 且 apk-version.json sidecar 存在时下发——build.sh 构建 APK 时用 aapt 提取
-版本生成 sidecar 文件，T46 手机端据此比较版本提示下载安装，老客户端无这些字段)、`error{code,message}`、`pong`、
+Mac→手机：`hello-ack{ok,protocol,serverName,mock,deviceToken?,macModel?,apkVersion?,apkCode?,apkPort?,apkUrl?}`
+(deviceToken/macModel 仅在配对签发/支持设备记忆时下发；apkVersion/apkCode 由 build.sh 的
+apk-version.json sidecar 提供，下载地址二选一：debug Mac 本地文件分享 `apkPort`，release Mac
+从 GitHub 最新 Release 取得 `apkUrl`；T46/T80 手机端据此比较版本提示下载安装，老客户端无
+这些字段；iOS 连接后直接查询 GitHub 最新 Release 版本)、`error{code,message}`、`pong`、
 `status{...}`、`windows{list:[{id,title,appName,x,y,w,h,onScreen}]}`、
 `screen-info{width,height,pixelWidth,pixelHeight,fps,quality,maxWidth,mock}`、
 `capture-state{enabled,permission,mock}`、`ok{action,echo?}`、`heartbeat`（T64：保活不再
@@ -114,6 +115,8 @@ heartbeat JSON 控制帧并刷新看门狗；老客户端按 unknown op 安全�
 直连授权 = 双要素（deviceId + 上次令牌成对匹配，单纯 id 无论信任与否都不能直连）；
 非信任设备令牌有效期 8 小时（直连成功自动续期），过期后直连被拒，须重新扫码恢复；
 受信任设备的令牌过期不影响直连；菜单栏关闭信任 = 取消过期豁免；删除设备 = 撤销令牌。
+防休眠（T78）：已鉴权手机连接期间与全部断开后 n 分钟（默认 30）持有 IOKit 电源断言阻止空闲
+休眠/锁屏/屏保；菜单栏开关与断开后时长可配；主动锁屏无法阻止。
 
 ## 5. 测试策略
 

@@ -25,7 +25,7 @@ final class PairingTests: XCTestCase {
     }
 
     func testQRGenerationAndDecoding() throws {
-        let content = "macscreen://connect?host=192.168.1.5&port=9700&token=abcd1234"
+        let content = "macscreen://connect?host=192.168.1.5&port=6607&token=abcd1234"
         let png = try XCTUnwrap(QRCodeService.qrPNGData(content: content, sizePx: 300))
         XCTAssertGreaterThan(png.count, 500, "PNG 应有实际内容")
         XCTAssertEqual(png.prefix(4), Data([0x89, 0x50, 0x4E, 0x47]), "应为 PNG 魔数")
@@ -42,12 +42,12 @@ final class PairingTests: XCTestCase {
     }
 
     func testQRContentEncoding() {
-        let info = ConnectionInfo(host: "192.168.1.5", port: 9700,
+        let info = ConnectionInfo(host: "192.168.1.5", port: 6607,
                                   token: "t0k&en", name: "张三的 Mac")
         let content = info.qrContent
         XCTAssertTrue(content.hasPrefix("macscreen://connect?"))
         XCTAssertTrue(content.contains("host=192.168.1.5"))
-        XCTAssertTrue(content.contains("port=9700"))
+        XCTAssertTrue(content.contains("port=6607"))
         XCTAssertTrue(content.contains("t0k%26en"), "& 应被转义")
         XCTAssertFalse(content.contains("张三的"), "中文应被百分号编码")
     }

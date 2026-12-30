@@ -47,6 +47,18 @@ public final class Session {
     }
     public private(set) var isClosed = false
     public private(set) var connectedAt = Date()
+    /// 是否已完成 hello 鉴权（T78 防休眠计数；锁保护供注册表跨队列读取）。
+    private let authLock = NSLock()
+    private var _isAuthenticated = false
+    public var isAuthenticated: Bool {
+        authLock.lock(); defer { authLock.unlock() }
+        return _isAuthenticated
+    }
+    private func setAuthenticated(_ value: Bool) {
+        authLock.lock()
+        _isAuthenticated = value
+        authLock.unlock()
+    }
 
     private var decoder = FrameDecoder()
     private let tokenStore: TokenStore
@@ -186,6 +198,8 @@ public final class Session {
     /// hello-ack 含专用令牌，一律封加密信封（与请求同密钥）。
     private func completeHello(_ req: Request, deviceToken: String?) {
         state = .active
+        setAuthenticated(true)
+        registry.sessionDidAuthenticate()
         if let did = req.deviceId, !did.isEmpty { deviceId = did }
         scheduleIdleWatchdog()
         Log.i("设备已连接：\(deviceName) (\(connection.peerAddress))")
@@ -198,7 +212,8 @@ public final class Session {
                                        macModel: macModel.isEmpty ? nil : macModel,
                                        apkVersion: apk?.versionName,
                                        apkCode: apk?.versionCode,
-                                       apkPort: apk.map { Int($0.port) })
+                                       apkPort: apk.map { Int($0.port) },
+                                       apkUrl: apk?.url)
         if helloEncrypted, let sealed = HelloCipher.seal(ack.dict, pairKey: tokenStore.pairKey) {
             sendEvent(ServerEvent(sealed))
         } else {
@@ -348,6 +363,7 @@ public final class Session {
             guard let self = self, !self.isClosed else { return }
             self.isClosed = true
             self.state = .closed
+            self.setAuthenticated(false)
             self.cancelWatchdog()
             self.registry.remove(self)
             Log.i("连接关闭：\(self.connection.peerAddress) \(reason ?? "")")
@@ -361,6 +377,7 @@ public final class Session {
             if !self.isClosed {
                 self.isClosed = true
                 self.state = .closed
+                self.setAuthenticated(false)
                 self.cancelWatchdog()
                 self.registry.remove(self)
             }

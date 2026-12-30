@@ -14,16 +14,22 @@ public struct ApkVersionInfo: Equatable {
 }
 
 /// hello-ack 下发给手机的 APK 更新通知（nil = 无更新信息；老客户端/老 Mac 相互兼容）。
+/// 下载地址二选一（T80）：debug Mac 下发文件分享端口 `port`，release Mac 下发 GitHub
+/// 最新 Release 的 APK 资产绝对地址 `url`。
 public struct ApkUpdateAnnouncement {
     public let versionName: String
     public let versionCode: Int
-    /// 文件分享服务端口（手机据此 GET /file 下载 APK）。
+    /// 文件分享服务端口（debug Mac；手机据此 GET http://<Mac>:<port>/file 下载 APK）。
+    /// release 来源为 0（hello-ack 不携带 apkPort）。
     public let port: UInt16
+    /// APK 绝对下载地址（release Mac 来自 GitHub Release；debug 为 nil）。
+    public let url: String?
 
-    public init(versionName: String, versionCode: Int, port: UInt16) {
+    public init(versionName: String, versionCode: Int, port: UInt16 = 0, url: String? = nil) {
         self.versionName = versionName
         self.versionCode = versionCode
         self.port = port
+        self.url = url
     }
 }
 
@@ -31,7 +37,7 @@ public struct ApkUpdateAnnouncement {
 /// 手机扫菜单栏二维码 → 浏览器直接下载。文件任意类型，按 256KB 分块流式发送。
 /// 连接前先过 LANGuard（仅回环/同网段），不接受公网访问——与主服务同一安全策略。
 public final class FileShareServer {
-    /// 相对主服务端口的偏移（主端口 9700 → 分享 9701）。
+    /// 相对主服务端口的偏移（主端口 6607 → 分享 6608）。
     public static let portOffset: UInt16 = 1
     /// 扫码 URL 的固定路径。
     public static let path = "/file"
@@ -79,13 +85,18 @@ public final class FileShareServer {
         shareSize = 0
     }
 
-    /// 从可执行文件位置向上查找默认分享产物（先 dist APK，后 Android 构建输出）。
+    /// 从可执行文件位置查找默认分享产物（T80）：先查可执行文件同目录的 APK，
+    /// 再向上查找 dist APK 与 Android 构建输出。
     public static func resolveDefaultShareFile(executablePath: String?) -> URL? {
         guard let exe = executablePath else { return nil }
-        var dir = URL(fileURLWithPath: exe).deletingLastPathComponent()
+        let exeDir = URL(fileURLWithPath: exe).deletingLastPathComponent()
+        // 1) 同目录：优先已知产物名，其次任意 .apk（稳定排序）
+        if let sameDir = apkInDirectory(exeDir) { return sameDir }
+        // 2) 向上查找构建产物
         let candidates = ["dist/LAN-Mac-Controller-debug.apk",
                           "dist/MacScreenClient-debug.apk",
                           "android/MacScreenClient/app/build/outputs/apk/debug/app-debug.apk"]
+        var dir = exeDir
         for _ in 0..<8 {
             for rel in candidates {
                 let url = dir.appendingPathComponent(rel)
@@ -95,6 +106,21 @@ public final class FileShareServer {
             dir = dir.deletingLastPathComponent()
         }
         return nil
+    }
+
+    /// 目录下的 APK：先匹配已知产物名，再取排序后的第一个 .apk。
+    private static func apkInDirectory(_ dir: URL) -> URL? {
+        let known = ["LAN-Mac-Controller-debug.apk", "MacScreenClient-debug.apk", "app-debug.apk"]
+        for name in known {
+            let url = dir.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return nil }
+        return entries
+            .filter { $0.pathExtension.lowercased() == "apk" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .first
     }
 
     // MARK: - 启停

@@ -30,8 +30,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import com.macscreen.core.ApkUpdateUrl
 import com.macscreen.core.CloseReason
 import com.macscreen.core.GestureClassifier
 import com.macscreen.core.MacConnection
@@ -58,7 +60,8 @@ import com.macscreen.core.voice.WavEncoder
  * + 底部单行输入区（>3 行自动转多行模式；长按进语音）。
  * 多行模式：全屏编辑框 + 顶部工具栏（回车开关/返回查看/语音/发送[高亮]）；语音永远插入光标处。
  * 页面级颜色（输入条/状态行/多行编辑页）取主题属性，随系统亮暗与厂商主题（T62）；
- * 浮在视频画面上的内容层（浮动工具栏/语音覆盖层/更新胶囊）保持白字+半透明黑衬底不变。
+ * 浮在视频画面上的内容层（浮动工具栏/语音覆盖层）保持白字+半透明黑衬底不变；
+ * T81 更新横幅为页面级组件（顶部全宽、主色填充 MaterialButton）。
  */
 /** 语音结果超过该字数时自动切换到多行编辑界面（T65 长语音：可校对再发送）。 */
 private const val VOICE_LONG_TEXT_CHARS = 40
@@ -91,8 +94,8 @@ class ScreenActivity : BaseActivity() {
     private var resumed = false
     @Volatile private var lastFrameAt = 0L
 
-    // T46 APK 自动更新：hello-ack 带回电脑上分享的 APK 版本，比较后提示下载安装
-    private lateinit var updateBtn: TextView
+    // T46/T81 APK 自动更新：hello-ack 带回可更新版本，比较后顶部全宽高亮横幅提示下载安装
+    private lateinit var updateBanner: MaterialButton
     private var apkUpdate: ServerResponse.HelloAck? = null
     private var updatePromptShown = false
     private var updateDownloading = false
@@ -261,6 +264,24 @@ class ScreenActivity : BaseActivity() {
     private fun buildScreenPane(): LinearLayout {
         screenPane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
+        // T81 顶部全宽主色高亮更新横幅：检测到新版时显示在画面顶部（压缩画面高度），
+        // 主色填充 + ≥56dp 触控目标，点击直接下载；下载中/已下载文案随状态切换。
+        updateBanner = MaterialButton(this).apply {
+            isAllCaps = false
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            minHeight = dp(56)
+            minimumHeight = dp(56)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            contentDescription = getString(R.string.cd_update)
+            setOnClickListener { startApkUpdate() }
+        }
+        screenPane.addView(updateBanner, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(8), dp(8), dp(8), 0)
+        })
+
         val videoArea = FrameLayout(this)
         videoPane = VideoPane(this)
         videoArea.addView(videoPane, FrameLayout.LayoutParams(
@@ -268,20 +289,6 @@ class ScreenActivity : BaseActivity() {
         videoArea.addView(buildFloatingToolbar(), FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM))
-
-        // 右下角「新版本」胶囊按钮（T46）：电脑端有新版 APK 时显示，位于浮动工具栏上方
-        updateBtn = TextView(this).apply {
-            setBackgroundResource(R.drawable.bg_update_pill)
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            setPadding(dp(14), dp(7), dp(14), dp(7))
-            visibility = View.GONE
-            contentDescription = getString(R.string.cd_update)
-            setOnClickListener { startApkUpdate() }
-        }
-        videoArea.addView(updateBtn, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(12); bottomMargin = dp(52) })
 
         // 右上角退出全屏按钮（T49）：仅全屏模式可见，半透明衬底保证浅色画面上可读
         exitFullscreenBtn = iconButton(R.drawable.ic_fullscreen_exit, R.string.cd_exit_fullscreen).apply {
@@ -938,13 +945,14 @@ class ScreenActivity : BaseActivity() {
 
     // MARK: APK 自动更新（T46）
 
-    /** hello-ack 携带电脑上分享的 APK 版本 → 与本机比较，显示右下角按钮并弹一次确认框。 */
+    /** hello-ack 携带可更新版本 → 与本机比较，显示顶部高亮横幅并弹一次确认框。 */
     private fun onApkInfo(ack: ServerResponse.HelloAck) {
         val code = ack.apkCode ?: return
         if (code <= ApkUpdater.installedVersionCode(this)) return
+        if (ApkUpdateUrl.resolve(ack.apkUrl, ack.apkPort, app.settings.host) == null) return
         apkUpdate = ack
-        updateBtn.text = getString(R.string.update_available, ack.apkVersion ?: "")
-        updateBtn.visibility = View.VISIBLE
+        updateBanner.text = getString(R.string.update_available, ack.apkVersion ?: "")
+        updateBanner.visibility = View.VISIBLE
         // 每次连接只弹一次确认框；按钮常驻可点
         if (updatePromptShown || isFinishing) return
         updatePromptShown = true
@@ -957,10 +965,10 @@ class ScreenActivity : BaseActivity() {
             .show()
     }
 
-    /** 更新入口：API<29 需先取存储权限（写公共下载目录），其余直接开始下载。 */
+    /** 更新入口：解析下载地址（apkUrl 优先，否则本地分享 apkPort）；API<29 需先取存储权限。 */
     private fun startApkUpdate() {
         val ack = apkUpdate ?: return
-        val port = ack.apkPort ?: return
+        val url = ApkUpdateUrl.resolve(ack.apkUrl, ack.apkPort, app.settings.host) ?: return
         if (updateDownloading) return
         if (android.os.Build.VERSION.SDK_INT < 29 &&
             checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -969,24 +977,24 @@ class ScreenActivity : BaseActivity() {
             return
         }
         updateDownloading = true
-        updateBtn.isEnabled = false
-        updateBtn.text = getString(R.string.update_downloading)
-        ApkUpdater.download(this, app.settings.host, port, object : ApkUpdater.Callbacks {
+        updateBanner.isEnabled = false
+        updateBanner.text = getString(R.string.update_downloading)
+        ApkUpdater.download(this, url, object : ApkUpdater.Callbacks {
             override fun onProgress(percent: Int) {
-                updateBtn.text = getString(R.string.update_downloading_pct, percent)
+                updateBanner.text = getString(R.string.update_downloading_pct, percent)
             }
             override fun onDone(uri: android.net.Uri) {
                 updateDownloading = false
-                updateBtn.isEnabled = true
-                updateBtn.text = getString(R.string.update_install_ready)
+                updateBanner.isEnabled = true
+                updateBanner.text = getString(R.string.update_install_ready)
                 pendingInstallUri = uri
                 toastMsg(getString(R.string.update_download_done))
                 tryInstall()
             }
             override fun onError(message: String) {
                 updateDownloading = false
-                updateBtn.isEnabled = true
-                updateBtn.text = getString(R.string.update_available, ack.apkVersion ?: "")
+                updateBanner.isEnabled = true
+                updateBanner.text = getString(R.string.update_available, ack.apkVersion ?: "")
                 toastMsg(getString(R.string.update_download_failed_fmt, message))
             }
         })
@@ -997,7 +1005,7 @@ class ScreenActivity : BaseActivity() {
         val uri = pendingInstallUri ?: return
         if (ApkUpdater.install(this, uri)) {
             pendingInstallUri = null
-            updateBtn.visibility = View.GONE
+            updateBanner.visibility = View.GONE
         } else {
             awaitingInstallRetry = true
             toastMsg(getString(R.string.install_unknown_denied))

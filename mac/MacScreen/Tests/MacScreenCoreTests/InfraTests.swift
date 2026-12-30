@@ -116,8 +116,10 @@ final class LaunchConfigTests: XCTestCase {
 final class SettingsStoreTests: XCTestCase {
     func testInMemoryDefaults() {
         let settings = InMemorySettingsStore()
-        XCTAssertEqual(settings.port, 9700)
+        XCTAssertEqual(settings.port, 6607, "T79 默认端口统一为 6607")
         XCTAssertEqual(settings.fps, 12)
+        XCTAssertTrue(settings.preventSleepEnabled, "T78 防休眠默认开启")
+        XCTAssertEqual(settings.sleepPreventMinutes, 30, "T78 断开后默认保持 30 分钟")
     }
 
     func testUserDefaultsClamping() {
@@ -132,5 +134,59 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(settings.quality, 1.0, accuracy: 0.0001)
         settings.port = 65535
         XCTAssertEqual(settings.port, 65535, "端口赋值")
+        // T78 防休眠设置：clamp 范围 0...1440
+        settings.sleepPreventMinutes = -5
+        XCTAssertEqual(settings.sleepPreventMinutes, 0)
+        settings.sleepPreventMinutes = 99999
+        XCTAssertEqual(settings.sleepPreventMinutes, 1440)
+        settings.preventSleepEnabled = false
+        XCTAssertFalse(settings.preventSleepEnabled)
+    }
+
+    func testUserDefaultsDefaultPortAndSleepSettings() {
+        let suite = UserDefaults(suiteName: "settings.defaults.tests")!
+        suite.removePersistentDomain(forName: "settings.defaults.tests")
+        let settings = UserDefaultsSettingsStore(defaults: suite)
+        XCTAssertEqual(settings.port, 6607)
+        XCTAssertTrue(settings.preventSleepEnabled)
+        XCTAssertEqual(settings.sleepPreventMinutes, 30)
+    }
+
+    /// T79：旧版本默认 9700 一次性迁移到 6607；用户显式改过的其它端口保留。
+    func testUserDefaultsMigratesLegacyDefaultPortOnly() {
+        let suite = UserDefaults(suiteName: "settings.migrate.tests")!
+        suite.removePersistentDomain(forName: "settings.migrate.tests")
+        suite.set(9700, forKey: "macscreen.port")
+        let migrated = UserDefaultsSettingsStore(defaults: suite)
+        XCTAssertEqual(migrated.port, 6607, "旧默认端口 9700 应迁移到 6607")
+
+        let suite2 = UserDefaults(suiteName: "settings.migrate.custom.tests")!
+        suite2.removePersistentDomain(forName: "settings.migrate.custom.tests")
+        suite2.set(7000, forKey: "macscreen.port")
+        let custom = UserDefaultsSettingsStore(defaults: suite2)
+        XCTAssertEqual(custom.port, 7000, "用户显式配置的端口应保留")
+
+        // 迁移标记写入后，用户再次显式设置 9700 不应被反复覆盖
+        suite.set(9700, forKey: "macscreen.port")
+        let second = UserDefaultsSettingsStore(defaults: suite)
+        XCTAssertEqual(second.port, 9700, "迁移只执行一次")
+    }
+}
+
+/// T79/T80：构建形态语义（debug 可浮动端口 + 本地更新源；release 固定端口 + GitHub 更新源）。
+final class BuildFlavorTests: XCTestCase {
+    func testFlavorCapabilities() {
+        XCTAssertTrue(BuildFlavor.debug.allowsPortFloating)
+        XCTAssertFalse(BuildFlavor.release.allowsPortFloating)
+        XCTAssertFalse(BuildFlavor.debug.usesGitHubUpdateSource)
+        XCTAssertTrue(BuildFlavor.release.usesGitHubUpdateSource)
+    }
+
+    func testCurrentFlavorMatchesDebugFlag() {
+        #if DEBUG
+        XCTAssertEqual(BuildFlavor.current, .debug)
+        #else
+        XCTAssertEqual(BuildFlavor.current, .release)
+        #endif
     }
 }

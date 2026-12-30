@@ -28,6 +28,7 @@
 		AA0000000000000000000019 /* VoiceCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000019; };
 		AA0000000000000000000024 /* SavedMac.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000024; };
 		AA0000000000000000000025 /* HelloCipher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000025; };
+		AA0000000000000000000027 /* UpdateCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000027 /* UpdateCheck.swift */; };
 		AA0000000000000000000020 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000020; };
 		AA0000000000000000000021 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000021 /* Localizable.strings */; };
 		AA0000000000000000000026 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AB0000000000000000000026 /* Assets.xcassets */; };
@@ -54,6 +55,7 @@
 		AB0000000000000000000018 /* PairingUri.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../CoreLogic/Sources/CoreLogic/PairingUri.swift"; sourceTree = "<group>"; };
 		AB0000000000000000000024 /* SavedMac.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../CoreLogic/Sources/CoreLogic/SavedMac.swift"; sourceTree = "<group>"; };
 		AB0000000000000000000025 /* HelloCipher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../CoreLogic/Sources/CoreLogic/HelloCipher.swift"; sourceTree = "<group>"; };
+		AB0000000000000000000027 /* UpdateCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../CoreLogic/Sources/CoreLogic/UpdateCheck.swift"; sourceTree = "<group>"; };
 		AB0000000000000000000019 /* VoiceCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "../CoreLogic/Sources/CoreLogic/VoiceCodec.swift"; sourceTree = "<group>"; };
 		AB0000000000000000000020 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		AB0000000000000000000026 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -124,6 +126,7 @@
 				AB0000000000000000000019 /* VoiceCodec.swift */,
 				AB0000000000000000000024 /* SavedMac.swift */,
 				AB0000000000000000000025 /* HelloCipher.swift */,
+				AB0000000000000000000027 /* UpdateCheck.swift */,
 			);
 			name = "CoreLogic shared";
 			sourceTree = "<group>";
@@ -228,6 +231,7 @@
 				AA0000000000000000000019 /* VoiceCodec.swift in Sources */,
 				AA0000000000000000000024 /* SavedMac.swift in Sources */,
 				AA0000000000000000000025 /* HelloCipher.swift in Sources */,
+				AA0000000000000000000027 /* UpdateCheck.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -55,8 +55,10 @@ sealed class ServerResponse {
         /** 电脑上有可下载的新版客户端 APK（T46 更新提示；老 Mac 端/无更新信息为 null）。 */
         val apkVersion: String? = null,
         val apkCode: Int? = null,
-        /** 文件分享服务端口（据此 GET /file 下载 APK）。 */
+        /** 文件分享服务端口（debug Mac；据此 GET http://<Mac>:<port>/file 下载 APK）。 */
         val apkPort: Int? = null,
+        /** APK 绝对下载地址（T80 release Mac 从 GitHub 最新 Release 下发）。 */
+        val apkUrl: String? = null,
     ) : ServerResponse() { override val op get() = "hello-ack" }
 
     data class Error(val code: String, val message: String) : ServerResponse() { override val op get() = "error" }
@@ -95,6 +97,7 @@ sealed class ServerResponse {
                     apkVersion = obj.optString("apkVersion", "").ifEmpty { null },
                     apkCode = obj.optInt("apkCode", 0).takeIf { it > 0 },
                     apkPort = obj.optInt("apkPort", 0).takeIf { it > 0 },
+                    apkUrl = obj.optString("apkUrl", "").ifEmpty { null },
                 )
                 "error" -> Error(obj.optString("code", ""), obj.optString("message", ""))
                 "pong" -> Pong()

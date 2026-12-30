@@ -25,7 +25,10 @@ public final class SessionRegistry {
     /// 观看者统计变化回调（供捕获控制器门控启停/降帧/缩放）。
     /// 在注册表队列上同步调用，保证顺序；内部只做幂等 refresh，开销小。
     public var onViewersChanged: ((ViewerStats) -> Void)?
+    /// 已鉴权会话数变化回调（驱动防休眠，T78）。经 notifyQueue 异步串行调用，避免重入死锁。
+    public var onAuthenticatedCountChanged: ((Int) -> Void)?
     private var lastStats: ViewerStats?
+    private var lastAuthenticatedCount: Int?
     /// 回调转发队列：注册表队列上只做快照与去重，回调经此串行异步执行。
     /// 若直接在注册表队列上同步调回调，capture.refresh → emitState → broadcastEvent
     /// 会 queue.sync 回注册表队列，构成自死锁（e2e 曾因此整个 agent 卡死）。
@@ -38,6 +41,7 @@ public final class SessionRegistry {
             guard let self = self else { return }
             self.sessions.append(session)
             self.notifyViewersLocked()
+            self.notifyAuthenticatedLocked()
         }
     }
 
@@ -46,12 +50,31 @@ public final class SessionRegistry {
             guard let self = self else { return }
             self.sessions.removeAll { $0 === session }
             self.notifyViewersLocked()
+            self.notifyAuthenticatedLocked()
         }
+    }
+
+    /// 会话完成 hello 鉴权时由 Session 调用（驱动防休眠）。
+    public func sessionDidAuthenticate() {
+        queue.async { [weak self] in self?.notifyAuthenticatedLocked() }
     }
 
     /// 订阅状态可能变化（手机发 subscribe / 退后台 / 上报视口）时由 Session 调用。
     func viewersDidChange() {
         queue.async { [weak self] in self?.notifyViewersLocked() }
+    }
+
+    /// 仅在注册表队列上调用。已鉴权会话数变化时异步回调（去重）。
+    private func notifyAuthenticatedLocked() {
+        let count = sessions.filter { $0.isAuthenticated }.count
+        guard count != lastAuthenticatedCount else { return }
+        lastAuthenticatedCount = count
+        notifyQueue.async { [weak self] in self?.onAuthenticatedCountChanged?(count) }
+    }
+
+    /// 当前已鉴权会话数（防休眠状态同步用）。
+    public func authenticatedCount() -> Int {
+        queue.sync { sessions.filter { $0.isAuthenticated }.count }
     }
 
     /// 仅在注册表队列上调用（避免重入死锁）。

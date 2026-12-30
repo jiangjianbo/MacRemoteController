@@ -27,7 +27,7 @@
 启动后菜单栏出现 MacScreen 图标（或以 `--daemon` 后台运行），连接信息打印在终端和 `logs/agent-info.json`：
 
 ```json
-{ "pid": ..., "port": 9700, "token": "<32位hex>", "hosts": ["192.168.31.x"], "mock": {...},
+{ "pid": ..., "port": 6607, "token": "<32位hex>", "hosts": ["192.168.31.x"], "mock": {...},
   "shareUrl": "http://192.168.31.x:9701/file", "shareFile": "/path/to/LAN-Mac-Controller-debug.apk" }
 ```
 
@@ -182,6 +182,15 @@ Mock 策略：两端核心逻辑均可在无硬件/无权限环境下验证（Mo
 - [ ] 平台规范改造（T66~T68）iOS：「我的电脑」左滑删除；深浅色下输入条/多行编辑随系统色
       （不再恒白/恒黑）；系统「设置→显示与文字大小→更大字体」时界面文字跟随缩放（Dynamic Type）；
       扫码页可「取消」关闭；窗口列表为半高 sheet 可下拉展开；投屏页有「全屏」按钮。
+- [ ] 固定监听端口（T79）：Mac 默认监听 6607（`logs/agent-info.json` 的 port 为 6607），设置/`--port` 可改；
+      debug 构建端口被占时日志出现「自动浮动端口」且实际端口写入 info；release 构建端口冲突直接启动失败；
+      三端连接页端口默认显示 6607。
+- [ ] 防休眠（T78）：手机连接期间 `pmset -g assertions` 出现 `MacScreen remote control`（显示+系统两类断言）；
+      断开后默认保持 30 分钟再释放；菜单栏可关闭开关/切换 0/5/15/30/60/120 分钟；退出 Agent 立即释放；
+      空闲等待超过系统锁屏时间验证不会自动锁屏（主动锁屏不在防护范围）。
+- [ ] 更新体验（T80/T81）：debug Mac 可执行文件同目录放新版 APK + `apk-version.json`，连接后 Android
+      顶部出现全宽主色更新横幅，点击下载安装；release Mac 从 GitHub 最新 Release 读取 `apkUrl` 下发，
+      Android 经该地址下载；iOS 连接后查询 GitHub 最新 Release，版本更高时顶部出现横幅点击打开 Release 页。
 
 ## Android 端闪退排查
 

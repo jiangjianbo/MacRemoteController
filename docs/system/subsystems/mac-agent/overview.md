@@ -18,6 +18,7 @@
 6. **文件分享**：极小 HTTP 服务，手机扫码下载 APK/任意文件。
 7. **调试日志落盘**：接收手机 upload-log，按设备写入 `logs/phone-logs/`。
 8. **开机自启**：launchd LaunchAgents plist 管理（菜单栏开关）。
+9. **防休眠**：已鉴权手机连接期间及断开后 n 分钟（默认 30）持有 IOKit 电源断言，避免空闲休眠/锁屏/屏保导致远控失效（菜单栏开关与时长配置）。
 
 ## 边界
 
@@ -36,6 +37,7 @@
 
 组件分解、数据流与运行模式见 [design.md](design.md)；详细设计：
 
-- [details/file-share.md](details/file-share.md) —— 文件分享 HTTP 服务
+- [details/file-share.md](details/file-share.md) —— 文件分享 HTTP 服务与更新源
+- [details/sleep-prevention.md](details/sleep-prevention.md) —— 防休眠与空闲锁屏防护
 - [details/permissions-and-mock.md](details/permissions-and-mock.md) —— TCC 权限归属与 Mock 降级
 - 跨端契约（协议/安全/会话）以系统级文档为权威，本端是它们的**服务端实现**。

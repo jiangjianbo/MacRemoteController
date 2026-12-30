@@ -303,3 +303,29 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       手势序列吞掉（blankGesture 标志，CANCEL 亦复位），ACTION_UP 时 currentFocus 清焦点
       + hideSoftInputFromWindow；视频区内触摸路径不变（仍发 Mac 手势）。纯逻辑矩形判定
       抽 core MouseMapper.insideRect（左闭右开 + 退化视图兜底），新增 2 项单测。
+- [x] T78 Mac 防休眠（连接期间 + 断开后 n 分钟，默认 30）：新增 SleepPreventer 状态机 +
+      注入式 PowerAssertionProvider/时钟（IOKit 实现持有 PreventUserIdleDisplaySleep 与
+      PreventUserIdleSystemSleep 两类断言，每 30s 声明用户活动；Mock 供单测）；设置新增
+      preventSleepEnabled（默认开）/ sleepPreventMinutes（默认 30，clamp 0..1440）；
+      SessionRegistry 暴露已鉴权会话数回调驱动 Runtime；菜单栏新增「防止休眠」开关与断开后
+      时长子菜单（0/5/15/30/60/120 分钟，带当前值勾选）；AgentRuntime.stop() 立即释放断言。
+      研究结论：空闲休眠/锁屏/屏保可由电源断言阻止，主动锁屏/登录窗口下 CGEvent 注入仍不可用。
+      设计固化 docs/system/subsystems/mac-agent/details/sleep-prevention.md + AGENTS.md §4。
+- [x] T79 Mac 固定监听端口默认 6607：Mac/Android/iOS 默认端口与脚本/README/测试断言统一为
+      6607（旧版本显式默认 9700 一次性迁移到 6607，用户自定义端口保留）；BuildFlavor 按
+      #if DEBUG 区分形态；AgentServer 记录 boundPort，debug 端口冲突自动浮动到系统分配端口、
+      release 冲突直接抛错；Runtime 文件分享使用实际端口 +1，info/日志写实际端口；支持设置
+      与 --port 覆盖。
+- [x] T80 更新源改造：debug Mac FileShareServer 优先分享可执行文件同目录 APK（已知产物名
+      优先，其次任意 .apk，再回退构建产物路径），经 apkPort 下发；release Mac 新增
+      GitHubReleaseParser/URLSessionUpdateFetcher/GitHubUpdateClient/GitHubUpdateSource
+      （latest release + apk-version.json sidecar 解析，10 分钟缓存 + 后台刷新），hello-ack
+      新增可选 apkUrl（port=0 时省略 apkPort）；Android core HelloAck 解析 apkUrl + 纯逻辑
+      ApkUpdateUrl.resolve（合法 http(s) apkUrl 优先，回退本地 http://<host>:<apkPort>/file），
+      ApkUpdater 改按完整 URL 下载；iOS CoreLogic 新增 UpdateCheck（版本比较/GitHub release
+      解析/AppUpdateChecker），连接成功后直接查询 GitHub 最新 Release 比较版本。
+- [x] T81 手机端升级按钮醒目化：Android 投屏页移除右下角更新胶囊（删除 bg_update_pill.xml），
+      改为 screenPane 顶部全宽 MaterialButton 主色填充高亮横幅（≥56dp、加粗 16sp），带下载中
+      百分比/安装就绪/失败恢复文案与状态，保留首次自动弹窗一次；iOS ScreenViewer 顶部新增
+      全宽主色更新横幅（≥52pt，点击打开 Release 页，全屏按钮下移避让），en/zh 双语文案；
+      文档 interaction.md 交互与线框图同步（更新横幅为页面级组件，不属恒定内容层）。

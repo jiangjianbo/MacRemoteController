@@ -11,6 +11,10 @@ public protocol SettingsStore: AnyObject {
     var mockFallback: Bool { get set }
     var serverName: String { get set }
     var loginItemEnabled: Bool { get set }
+    /// 连接期间（及断开后保持时段）阻止 Mac 空闲休眠/锁屏/屏保（T78，默认开启）。
+    var preventSleepEnabled: Bool { get set }
+    /// 全部手机断开后继续防休眠的分钟数（T78，默认 30；0 = 立即释放）。
+    var sleepPreventMinutes: Int { get set }
 }
 
 public final class UserDefaultsSettingsStore: SettingsStore {
@@ -19,7 +23,7 @@ public final class UserDefaultsSettingsStore: SettingsStore {
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [
-            "macscreen.port": UInt16(9700),
+            "macscreen.port": UInt16(6607),
             "macscreen.fps": 12,
             "macscreen.quality": 0.6,
             "macscreen.maxWidth": 1280,
@@ -27,7 +31,17 @@ public final class UserDefaultsSettingsStore: SettingsStore {
             "macscreen.mockFallback": true,
             "macscreen.serverName": Host.current().localizedName ?? "Mac",
             "macscreen.loginItemEnabled": false,
+            "macscreen.preventSleepEnabled": true,
+            "macscreen.sleepPreventMinutes": 30,
         ])
+        // T79：旧版本默认端口 9700 一次性迁移到新默认 6607（用户显式改过的其它端口保留）。
+        if !defaults.bool(forKey: "macscreen.portMigrated6607") {
+            if defaults.object(forKey: "macscreen.port") != nil,
+               defaults.integer(forKey: "macscreen.port") == 9700 {
+                defaults.set(6607, forKey: "macscreen.port")
+            }
+            defaults.set(true, forKey: "macscreen.portMigrated6607")
+        }
     }
 
     private func getInt(_ key: String) -> Int { defaults.integer(forKey: key) }
@@ -64,10 +78,18 @@ public final class UserDefaultsSettingsStore: SettingsStore {
         get { defaults.bool(forKey: "macscreen.loginItemEnabled") }
         set { defaults.set(newValue, forKey: "macscreen.loginItemEnabled") }
     }
+    public var preventSleepEnabled: Bool {
+        get { defaults.bool(forKey: "macscreen.preventSleepEnabled") }
+        set { defaults.set(newValue, forKey: "macscreen.preventSleepEnabled") }
+    }
+    public var sleepPreventMinutes: Int {
+        get { min(1440, max(0, getInt("macscreen.sleepPreventMinutes"))) }
+        set { defaults.set(min(1440, max(0, newValue)), forKey: "macscreen.sleepPreventMinutes") }
+    }
 }
 
 public final class InMemorySettingsStore: SettingsStore {
-    public var port: UInt16 = 9700
+    public var port: UInt16 = 6607
     public var fps: Int = 12
     public var quality: Double = 0.6
     public var maxWidth: Int = 1280
@@ -75,6 +97,8 @@ public final class InMemorySettingsStore: SettingsStore {
     public var mockFallback: Bool = true
     public var serverName: String = "TestMac"
     public var loginItemEnabled: Bool = false
+    public var preventSleepEnabled: Bool = true
+    public var sleepPreventMinutes: Int = 30
 
     public init() {}
 }

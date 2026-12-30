@@ -17,8 +17,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * APK 下载与安装（T46 自动更新）：从 Mac 文件分享服务 GET /file 下载到公共「下载」目录，
- * 完成后自动拉起系统安装器。
+ * APK 下载与安装（T46/T80 自动更新）：按 hello-ack 下发的下载地址（release Mac 为 GitHub
+ * Release 资产直链 apkUrl，debug Mac 为本地文件分享 http://<Mac>:<apkPort>/file）下载到
+ * 公共「下载」目录，完成后自动拉起系统安装器。
  *
  * - API 29+：MediaStore.Downloads 写公共下载目录，无需存储权限；本 app 拥有该 content URI，
  *   可直接 FLAG_GRANT_READ_URI_PERMISSION 授权给系统安装器。
@@ -57,16 +58,18 @@ object ApkUpdater {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
 
     /**
-     * 后台线程下载（回调在主线程）。host 为 Mac 地址，port 为 hello-ack 下发的文件分享端口。
+     * 后台线程下载（回调在主线程）。url 为完整 http(s) 下载地址（见 core ApkUpdateUrl.resolve）。
      * 重复下载会先清掉旧的 MediaStore 条目 / 覆盖旧文件，不产生副本。
      */
-    fun download(context: Context, host: String, port: Int, callbacks: Callbacks) {
+    fun download(context: Context, url: String, callbacks: Callbacks) {
         val appContext = context.applicationContext
         Thread {
             try {
-                val conn = URL("http://$host:$port/file").openConnection() as HttpURLConnection
+                val conn = URL(url).openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000
                 conn.readTimeout = 30_000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "MacScreenClient")
                 try {
                     if (conn.responseCode != 200) throw IOException("HTTP ${conn.responseCode}")
                     val total = conn.contentLengthLong

@@ -72,12 +72,22 @@ class ClientApp : Application() {
 /** SharedPreferences 封装。 */
 class AppSettings(private val prefs: SharedPreferences) {
 
+    init {
+        // T79：旧版本默认端口 9700 一次性迁移到新默认 6607（用户显式改过的其它端口保留）。
+        if (!prefs.getBoolean("portMigrated6607", false)) {
+            if (prefs.contains("port") && prefs.getInt("port", 0) == 9700) {
+                prefs.edit().putInt("port", 6607).apply()
+            }
+            prefs.edit().putBoolean("portMigrated6607", true).apply()
+        }
+    }
+
     var host: String
         get() = prefs.getString("host", "") ?: ""
         set(v) { prefs.edit().putString("host", v).apply() }
 
     var port: Int
-        get() = prefs.getInt("port", 9700)
+        get() = prefs.getInt("port", 6607)
         set(v) { prefs.edit().putInt("port", v).apply() }
 
     var token: String

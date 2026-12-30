@@ -25,7 +25,14 @@ final class AppSettings: ObservableObject {
 
     private init() {
         host = d.string(forKey: "host") ?? ""
-        port = d.object(forKey: "port") as? Int ?? 9700
+        // T79：旧版本默认端口 9700 一次性迁移到新默认 6607（用户显式改过的其它端口保留）。
+        if !d.bool(forKey: "portMigrated6607") {
+            if let savedPort = d.object(forKey: "port") as? Int, savedPort == 9700 {
+                d.set(6607, forKey: "port")
+            }
+            d.set(true, forKey: "portMigrated6607")
+        }
+        port = d.object(forKey: "port") as? Int ?? 6607
         token = d.string(forKey: "token") ?? ""
         pairKey = d.string(forKey: "pairKey") ?? ""
         deviceName = d.string(forKey: "deviceName") ?? UIDeviceNameProvider.name

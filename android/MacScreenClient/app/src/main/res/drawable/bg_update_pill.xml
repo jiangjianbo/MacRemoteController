@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- T46：右下角「新版本」胶囊按钮背景（绿色圆角，白字可读） -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#E0388E3C" />
-    <corners android:radius="18dp" />
-</shape>

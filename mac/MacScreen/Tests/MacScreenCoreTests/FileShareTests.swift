@@ -35,6 +35,29 @@ final class FileShareTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    /// T80：debug 构建优先分享可执行文件同目录的 APK（即使父目录 dist 也有产物）。
+    func testResolveDefaultShareFilePrefersSameDirectoryAsExecutable() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fs-samedir-\(UUID().uuidString)")
+        let exeDir = root.appendingPathComponent("dist")
+        try FileManager.default.createDirectory(at: exeDir, withIntermediateDirectories: true)
+        // 同目录任意命名的 APK 也应被识别
+        let sameDirApk = exeDir.appendingPathComponent("custom-build.apk")
+        try Data([0x50, 0x4B]).write(to: sameDirApk)
+        // 已知产物名优先于任意 .apk
+        let known = exeDir.appendingPathComponent("LAN-Mac-Controller-debug.apk")
+        try Data([0x50, 0x4B]).write(to: known)
+
+        let exe = exeDir.appendingPathComponent("MacScreenAgent").path
+        XCTAssertEqual(FileShareServer.resolveDefaultShareFile(executablePath: exe)?.lastPathComponent,
+                       known.lastPathComponent)
+
+        try FileManager.default.removeItem(at: known)
+        XCTAssertEqual(FileShareServer.resolveDefaultShareFile(executablePath: exe)?.lastPathComponent,
+                       sameDirApk.lastPathComponent, "同目录 APK 优先于向上查找的 dist 产物")
+        try? FileManager.default.removeItem(at: root)
+    }
+
     func testResolveDefaultShareFileFallsBackToAndroidOutput() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("fs-test-\(UUID().uuidString)")

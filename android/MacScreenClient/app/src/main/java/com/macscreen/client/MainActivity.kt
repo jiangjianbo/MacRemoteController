@@ -150,7 +150,7 @@ class MainActivity : BaseActivity() {
 
         content.addView(materialButton(R.string.btn_connect, Kind.FILLED) {
             val host = hostEdit.editText?.text.toString().trim()
-            val port = portEdit.editText?.text.toString().trim().toIntOrNull() ?: 9700
+            val port = portEdit.editText?.text.toString().trim().toIntOrNull() ?: 6607
             val token = tokenEdit.editText?.text.toString().trim()
             if (host.isEmpty() || token.isEmpty()) {
                 toast(getString(R.string.err_need_host_token))
@@ -272,7 +272,7 @@ class MainActivity : BaseActivity() {
         val port = root.findViewWithTag<TextInputEditText>("port")
         val token = root.findViewWithTag<TextInputEditText>("token")
         if (app.settings.host.isNotEmpty()) host.setText(app.settings.host)
-        if (app.settings.port != 9700) port.setText(app.settings.port.toString())
+        if (app.settings.port != 6607) port.setText(app.settings.port.toString())
         if (app.settings.token.isNotEmpty()) token.setText(app.settings.token)
     }
 

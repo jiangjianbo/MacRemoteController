@@ -6,7 +6,7 @@
 
 ```
 ┌─────────────────────┐                          ┌─────────────────────┐
-│  手机客户端           │   TCP 帧协议（9700）      │  Mac Agent           │
+│  手机客户端           │   TCP 帧协议（6607）      │  Mac Agent           │
 │  Android / iOS      │ ◄──────────────────────► │  菜单栏 / --daemon   │
 │                     │   发现: Bonjour           │                     │
 │  渲染 VideoView     │   (_macscreen._tcp)       │  捕获→JPEG→帧外发    │
@@ -40,7 +40,8 @@
 | 窗口流 | `list-windows` → WindowService（CGWindowList）→ `windows{list}` → `activate-window` | 全屏 Space 切换需「忽略其他应用」，属 Mac 端内部机制 |
 | 语音流 | 手机录音 → 识别（系统引擎/云端 REST/本地大模型 API）→ 文本 → `type-text` | 识别全部在手机侧；Android 适配器机制见 [android-client details](subsystems/android-client/details/voice-adapter.md) |
 | 日志流 | 手机 AppLog 缓冲 → 每 10s `upload-log` 批量 → Mac 落盘 `logs/phone-logs/` | 上限与轮转规则见 [session-lifecycle.md](details/session-lifecycle.md) |
-| 分发流 | 构建产物 APK → Mac 文件分享服务（主端口+1）→ 手机扫码/浏览器下载 → 按 hello-ack 版本字段提示更新 | 服务规格见 [mac-agent details/file-share.md](subsystems/mac-agent/details/file-share.md) |
+| 分发流 | debug Mac 本地 APK/文件分享服务（主端口+1）或 release Mac GitHub 最新 Release → 手机按 hello-ack 版本字段提示更新；iOS 直查 GitHub 版本 | 服务规格与更新源见 [mac-agent details/file-share.md](subsystems/mac-agent/details/file-share.md) |
+| 防休眠流 | 已鉴权手机会话数变化 → SleepPreventer（IOKit 电源断言）→ 连接期间与断开后 n 分钟保持不休眠/不空闲锁屏 | 机制见 [mac-agent details/sleep-prevention.md](subsystems/mac-agent/details/sleep-prevention.md) |
 
 ## 4. 跨端对齐策略（如何保证三端一致）
 

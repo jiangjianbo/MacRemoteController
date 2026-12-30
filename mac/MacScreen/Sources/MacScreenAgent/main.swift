@@ -12,6 +12,9 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
     var captureToggleItem: NSMenuItem?
     var loginToggleItem: NSMenuItem?
     var statusLineItem: NSMenuItem?
+    var preventSleepToggleItem: NSMenuItem?
+    var sleepDurationMenu: NSMenu?
+    let sleepDurationOptions = [0, 5, 15, 30, 60, 120]
 
     public init(runtime: AgentRuntime) {
         self.runtime = runtime
@@ -50,6 +53,22 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
         menu.addItem(captureToggleItem!)
         loginToggleItem = menuItem(loginToggleTitle(), action: #selector(toggleLoginItem))
         menu.addItem(loginToggleItem!)
+        // T78：防休眠开关 + 断开后保持时长子菜单
+        preventSleepToggleItem = menuItem("连接时防止 Mac 休眠", action: #selector(togglePreventSleep))
+        menu.addItem(preventSleepToggleItem!)
+        let durationRoot = NSMenuItem(title: "断开后保持防休眠", action: nil, keyEquivalent: "")
+        let durationMenu = NSMenu(title: "断开后保持防休眠")
+        for minutes in sleepDurationOptions {
+            let item = NSMenuItem(title: sleepDurationTitle(minutes),
+                                  action: #selector(selectSleepDuration(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = minutes
+            durationMenu.addItem(item)
+        }
+        durationRoot.submenu = durationMenu
+        sleepDurationMenu = durationMenu
+        menu.addItem(durationRoot)
         menu.addItem(.separator())
         menu.addItem(menuItem("打开日志目录", action: #selector(openLogs)))
         menu.addItem(menuItem("退出", action: #selector(quit)))
@@ -67,6 +86,19 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
         statusLineItem?.title = "状态：运行中，已连接 \(runtime.registry.count()) 台设备"
         captureToggleItem?.title = captureToggleTitle()
         loginToggleItem?.title = loginToggleTitle()
+        let sleepOn = runtime.settings.preventSleepEnabled
+        preventSleepToggleItem?.state = sleepOn ? .on : .off
+        preventSleepToggleItem?.title = "连接时防止 Mac 休眠" + (sleepOn ? "（已开启）" : "（已关闭）")
+        let currentMinutes = runtime.settings.sleepPreventMinutes
+        sleepDurationMenu?.items.forEach { item in
+            let minutes = item.representedObject as? Int ?? -1
+            item.state = (minutes == currentMinutes) ? .on : .off
+            item.isEnabled = sleepOn
+        }
+    }
+
+    func sleepDurationTitle(_ minutes: Int) -> String {
+        minutes <= 0 ? "立即释放" : "\(minutes) 分钟"
     }
 
     func captureToggleTitle() -> String {
@@ -83,6 +115,17 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
         runtime.settings.captureEnabled.toggle()
         // 统一走订阅者门控重算：暂停则立即停；继续则仅当有订阅者时恢复
         runtime.capture.refresh()
+    }
+
+    @objc func togglePreventSleep() {
+        runtime.setPreventSleepEnabled(!runtime.settings.preventSleepEnabled)
+        Log.i("防休眠开关 → \(runtime.settings.preventSleepEnabled ? "开" : "关")")
+    }
+
+    @objc func selectSleepDuration(_ sender: NSMenuItem) {
+        guard let minutes = sender.representedObject as? Int else { return }
+        runtime.setSleepPreventMinutes(minutes)
+        Log.i("断开后保持防休眠 → \(minutes) 分钟")
     }
 
     @objc func toggleLoginItem() {

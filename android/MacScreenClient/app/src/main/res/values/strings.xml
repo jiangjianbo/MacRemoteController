@@ -6,7 +6,7 @@
     <string name="discover_btn">Auto-discover Mac on LAN (Bonjour)</string>
     <string name="manual_section">— Manual connect —</string>
     <string name="hint_host">Mac address (e.g. 192.168.31.122)</string>
-    <string name="hint_port">Port (default 9700)</string>
+    <string name="hint_port">Port (default 6607)</string>
     <string name="hint_token">Pairing token (in Mac menu-bar QR window)</string>
     <string name="btn_connect">Connect</string>
     <string name="btn_qr_pair">Scan QR to pair</string>
@@ -165,11 +165,11 @@
     <string name="diag_fix_set_default">Choose default service</string>
 
     <!-- T46 APK auto-update -->
-    <string name="update_available">New version %1$s — tap to install</string>
+    <string name="update_available">New version %1$s · Update now</string>
     <string name="update_install_ready">Downloaded — tap to install</string>
     <string name="cd_update">Download and install the new version</string>
     <string name="update_found_title">Update available</string>
-    <string name="update_found_msg">The Mac is sharing a newer app version %1$s (installed: %2$s). Download to Downloads and install now?</string>
+    <string name="update_found_msg">A new app version %1$s is available (installed: %2$s). Download to Downloads and install now?</string>
     <string name="update_btn_now">Update now</string>
     <string name="update_btn_later">Later</string>
     <string name="update_downloading">Downloading…</string>

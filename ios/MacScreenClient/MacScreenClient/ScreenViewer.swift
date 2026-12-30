@@ -73,9 +73,19 @@ struct ScreenViewer: View {
                     }
                     .accessibility(label: Text(LocalizedStringKey("cd_exit_fullscreen")))
                     .padding(.trailing, 12)
+                    .padding(.top, session.appUpdate == nil ? 0 : 56)
                 }
             },
             alignment: .topTrailing
+        )
+        // T81：顶部全宽醒目更新横幅（点击打开 GitHub Release 页面）
+        .overlay(
+            Group {
+                if let update = session.appUpdate {
+                    UpdateBanner(info: update)
+                }
+            },
+            alignment: .top
         )
         .padding(.top, fullscreenMode ? 8 : 0)
         .sheet(isPresented: $showWindows) {
@@ -236,5 +246,37 @@ struct Toast: ViewModifier {
 extension View {
     func toast(message: Binding<String?>) -> some View {
         modifier(Toast(message: message))
+    }
+}
+
+
+/// T81 顶部全宽高亮更新横幅：主色填充、大触控目标（≥52pt），点击打开 Release 页面。
+struct UpdateBanner: View {
+    let info: AppUpdateInfo
+
+    var body: some View {
+        Button {
+            if let url = URL(string: info.htmlURL) {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                Text(String(format: NSLocalizedString("update_banner_fmt", comment: ""), info.version))
+                    .font(.system(size: 16, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(Color.accentColor)
+            .contentShape(Rectangle())
+        }
+        .accessibility(label: Text(LocalizedStringKey("cd_update")))
     }
 }

@@ -115,6 +115,34 @@ final class SessionTests: XCTestCase {
         conn.close()
     }
 
+    /// T80：hello-ack 按更新来源携带 apkUrl（release/GitHub）或 apkPort（debug/本地分享）。
+    func testHelloAckCarriesApkUpdateFields() throws {
+        let (session, conn) = makeSession()
+        session.apkUpdateProvider = {
+            ApkUpdateAnnouncement(versionName: "1.22-t80", versionCode: 25,
+                                  port: 0, url: "https://example.com/app.apk")
+        }
+        sendHello(conn, ["op": "hello", "token": "goodtoken", "deviceName": "测试手机"])
+        runOnSessionQueue(session) {}
+        let ack = conn.sentEvents().first { $0["op"] as? String == "hello-ack" }.flatMap(decryptAck)
+        XCTAssertEqual(ack?["apkVersion"] as? String, "1.22-t80")
+        XCTAssertEqual((ack?["apkCode"] as? NSNumber)?.intValue, 25)
+        XCTAssertEqual(ack?["apkUrl"] as? String, "https://example.com/app.apk")
+        XCTAssertNil(ack?["apkPort"], "port=0 时不应下发 apkPort")
+        conn.close()
+
+        let (session2, conn2) = makeSession()
+        session2.apkUpdateProvider = {
+            ApkUpdateAnnouncement(versionName: "1.22-t80", versionCode: 25, port: 6608)
+        }
+        sendHello(conn2, ["op": "hello", "token": "goodtoken", "deviceName": "测试手机"])
+        runOnSessionQueue(session2) {}
+        let ack2 = conn2.sentEvents().first { $0["op"] as? String == "hello-ack" }.flatMap(decryptAck)
+        XCTAssertEqual((ack2?["apkPort"] as? NSNumber)?.intValue, 6608)
+        XCTAssertNil(ack2?["apkUrl"], "本地分享不应下发 apkUrl")
+        conn2.close()
+    }
+
     func testWrongTokenRejectedAndClosed() throws {
         let (session, conn) = makeSession()
         sendHello(conn, ["op": "hello", "token": "WRONG"])

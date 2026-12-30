@@ -47,7 +47,7 @@ class HelloCipherTest {
 
     @Test
     fun pairingUriCarriesPairKey() {
-        val content = "macscreen://connect?host=192.168.1.5&port=9700&token=abc&name=Mac&k=" + key
+        val content = "macscreen://connect?host=192.168.1.5&port=6607&token=abc&name=Mac&k=" + key
         val info = PairingUri.parse(content)!!
         assertEquals(key, info.pairKey)
         assertEquals("192.168.1.5", info.host)

@@ -4,9 +4,9 @@
 
 ## 1. 进程与运行形态
 
-- **菜单栏模式**（默认 / `dist/LAN-Mac-Controller.app`）：LSUIElement 应用，NSMenu 提供「配对二维码 / 投屏开关 / 开机启动 / 手机扫码下载 APK / 退出」。
+- **菜单栏模式**（默认 / `dist/LAN-Mac-Controller.app`）：LSUIElement 应用，NSMenu 提供「配对二维码 / 投屏开关 / 防止休眠开关与断开后时长 / 开机启动 / 手机扫码下载 APK / 退出」。
 - **`--daemon` 后台模式**：无 UI，配合 launchd 或手工运行。
-- 运行选项：`--port N --mock-capture --mock-input --no-mock-fallback --no-bonjour --no-fileshare --info-file PATH --log-file PATH`。
+- 运行选项：`--port N --mock-capture --mock-input --no-mock-fallback --no-bonjour --no-fileshare --info-file PATH --log-file PATH`。默认监听端口 **6607**（文件分享 = 主端口 + 1）；配置可经设置/`--port` 修改；debug 构建端口冲突时自动浮动到系统分配端口，release 构建固定使用默认/配置端口（冲突则启动失败并报错）。
 - 连接信息写 `logs/agent-info.json`（pid/port/token/hosts/mock/shareUrl/shareFile），供脚本与用户读取。
 - 产物为 universal 双架构（x86_64 + arm64）；release/debug 双 app 包共存（不同 bundle identifier，TCC 身份不同）。
 
@@ -27,7 +27,8 @@ main.swift / Runtime ── 组装与生命周期
    │                └ MockFrameSource（JPEG 测试图，无权限降级目标）
    ├─ Services/   InputInjector（CGEvent 注入；MockInputInjector 记录动作）
    │              WindowService（CGWindowList 列表 + AXRaise/NSRunningApplication 激活）
-   ├─ Download/   FileShareServer（HTTP 文件分享，详见 details/file-share.md）
+   ├─ Download/   FileShareServer（HTTP 文件分享）＋ Local/GitHub 更新源（详见 details/file-share.md）
+   ├─ Services/   SleepPreventer（IOKit 电源断言，详见 details/sleep-prevention.md）
    ├─ Settings/   SettingsStore（UserDefaults/InMemory）＋ LoginItemManager（launchd plist）
    ├─ CommandRouter（鉴权后命令编排中枢：坐标映射、分发到上述服务、echo 回带）
    └─ Log / PhoneLogStore（手机日志落盘）

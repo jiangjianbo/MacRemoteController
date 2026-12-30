@@ -21,9 +21,12 @@ final class SessionModel: ObservableObject {
     @Published var viewerActive = true
     /// 已连电脑列表变更计数（驱动 ConnectView「我的电脑」刷新）
     @Published var savedMacsTick = 0
+    /// T80/T81：连接后从 GitHub 最新 Release 检查到的新版本（nil = 无更新/未检测）
+    @Published var appUpdate: AppUpdateInfo?
 
     let client = MacClient()
     let settings = AppSettings.shared
+    private let updateChecker = AppUpdateChecker()
     /// 已连电脑存储（T43 免扫码直连）
     let macStore = SavedMacStore(defaults: .standard)
     /// 安装级稳定 UUID（Mac 端设备目录主键），首次访问生成后不变
@@ -131,6 +134,8 @@ final class SessionModel: ObservableObject {
                     self.toast = NSLocalizedString("mock_permission_toast", comment: "")
                 }
                 self.onResumed()
+                // T80：连接后直接查询 GitHub 最新 Release 比较版本（e2e 自动化不访问外网）
+                if !self.e2eMode { self.checkForUpdate() }
                 if self.e2eMode { self.runE2EScript() }
             }
         }
@@ -152,6 +157,7 @@ final class SessionModel: ObservableObject {
         screenInfo = nil
         windows = nil
         zoomed = false
+        appUpdate = nil
         statusLine = NSLocalizedString("disconnected", comment: "")
     }
 
@@ -202,12 +208,22 @@ final class SessionModel: ObservableObject {
         }
     }
 
+    /// T80：查询 GitHub 最新 Release，版本比本机 CFBundleShortVersionString 新时展示更新横幅。
+    private func checkForUpdate() {
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+        updateChecker.check(currentVersion: current) { [weak self] info in
+            guard let self = self, self.connected else { return }
+            self.appUpdate = info
+        }
+    }
+
     private func handleClosed(_ reason: String?) {
         guard connected || connecting else { return }
         connected = false
         stopTimers()
         statusLine = NSLocalizedString("closed_fmt", comment: "") + (reason ?? "")
         windows = nil
+        appUpdate = nil
         scheduleReconnect()
     }
 

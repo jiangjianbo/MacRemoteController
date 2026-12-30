@@ -131,11 +131,13 @@ public struct ServerEvent {
 
     /// hello-ack。deviceToken 非 nil 时为本次配对签发/确认的专用令牌（手机端保存后
     /// 可免扫码直连）；macModel 为本机型号（手机列表显示用）。
-    /// apkVersion/apkCode/apkPort（T46）：电脑上有可下载的新版客户端 APK 时携带
-    /// （版本号 + 文件分享端口），老客户端/无更新信息时不带，相互兼容。
+    /// apkVersion/apkCode（T46/T80）：电脑上有可下载的新版客户端 APK 时携带版本号；
+    /// 下载地址二选一：debug Mac 经本地文件分享下发 apkPort，release Mac 从 GitHub
+    /// 最新 Release 下发 apkUrl（绝对地址）。老客户端/无更新信息时不带，相互兼容。
     public static func helloAck(serverName: String, protocolVersion: Int, mock: Bool, id: Any?,
                                 deviceToken: String? = nil, macModel: String? = nil,
-                                apkVersion: String? = nil, apkCode: Int? = nil, apkPort: Int? = nil) -> ServerEvent {
+                                apkVersion: String? = nil, apkCode: Int? = nil,
+                                apkPort: Int? = nil, apkUrl: String? = nil) -> ServerEvent {
         var extra: [String: Any] = ["ok": true, "serverName": serverName,
                                     "protocol": protocolVersion, "mock": mock]
         if let t = deviceToken, !t.isEmpty { extra["deviceToken"] = t }
@@ -143,6 +145,7 @@ public struct ServerEvent {
         if let v = apkVersion, !v.isEmpty { extra["apkVersion"] = v }
         if let c = apkCode, c > 0 { extra["apkCode"] = c }
         if let p = apkPort, p > 0 { extra["apkPort"] = p }
+        if let u = apkUrl, !u.isEmpty { extra["apkUrl"] = u }
         return .make("hello-ack", extra, id: id)
     }
 

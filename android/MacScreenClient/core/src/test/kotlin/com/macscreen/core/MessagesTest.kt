@@ -126,11 +126,11 @@ class MessagesTest {
     @Test
     fun pairingUriParse() {
         val info = PairingUri.parse(
-            "macscreen://connect?host=192.168.1.5&port=9700&token=t0k%26en&name=%E5%BC%A0%E4%B8%89%E7%9A%84Mac"
+            "macscreen://connect?host=192.168.1.5&port=6607&token=t0k%26en&name=%E5%BC%A0%E4%B8%89%E7%9A%84Mac"
         )
         assertNotNull(info)
         assertEquals("192.168.1.5", info.host)
-        assertEquals(9700, info.port)
+        assertEquals(6607, info.port)
         assertEquals("t0k&en", info.token)
         assertEquals("张三的Mac", info.name)
     }
@@ -197,7 +197,7 @@ class MessagesTest {
     @Test
     fun savedMacCodecRoundTrip() {
         val items = listOf(
-            SavedMac(host = "192.168.1.5", port = 9700, name = "张三的Mac",
+            SavedMac(host = "192.168.1.5", port = 6607, name = "张三的Mac",
                      deviceToken = "tok-1", macModel = "MacBookPro16,1", lastSeenMs = 200L),
             SavedMac(host = "10.0.0.2", port = 9730, name = "工作室Mac",
                      deviceToken = "tok-2", lastSeenMs = 100L),
@@ -212,7 +212,7 @@ class MessagesTest {
             """[{"host":"h","port":1,"deviceToken":"t"},{"host":"x"}]""").size)
 
         // 删除语义 = 过滤后重编码
-        val afterDelete = back.filterNot { it.host == "192.168.1.5" && it.port == 9700 }
+        val afterDelete = back.filterNot { it.host == "192.168.1.5" && it.port == 6607 }
         assertEquals("tok-2", SavedMac.listFromJson(SavedMac.listToJson(afterDelete)).single().deviceToken)
     }
 

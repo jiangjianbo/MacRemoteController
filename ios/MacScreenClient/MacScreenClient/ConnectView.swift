@@ -84,7 +84,7 @@ struct ConnectView: View {
                         .disableAutocorrection(true)
                     TextField("field_port", text: Binding(
                         get: { String(settings.port) },
-                        set: { settings.port = Int($0) ?? 9700 }))
+                        set: { settings.port = Int($0) ?? 6607 }))
                         .keyboardType(.numberPad)
                     SecureField("field_token", text: $settings.token)
                         .autocapitalization(.none)

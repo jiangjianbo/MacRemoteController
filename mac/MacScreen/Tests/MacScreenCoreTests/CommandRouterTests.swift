@@ -43,7 +43,7 @@ final class CommandRouterTests: XCTestCase {
         let events = router.handle(req("get-status"), session: makeStubSession())
         let dict = events[0].dict
         XCTAssertEqual(dict["op"] as? String, "status")
-        XCTAssertEqual(dict["port"] as? Int, 9700)
+        XCTAssertEqual(dict["port"] as? Int, 6607)
         XCTAssertNotNil(dict["capture"])
     }
 

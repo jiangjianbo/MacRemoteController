@@ -69,17 +69,28 @@ public final class AgentRuntime {
     public let router: CommandRouter
     public let server: AgentServer
     /// 手机扫码下载服务（HTTP，端口 = 主端口 + 1）；--no-fileshare 时为 nil。
-    public let fileShare: FileShareServer?
+    /// 在 start() 中按实际绑定端口创建（debug 端口浮动后保持一致）。
+    public private(set) var fileShare: FileShareServer?
     public let loginItem: LoginItemManager
     /// 已配对设备目录（T43 设备记忆：列表/删除/信任）。
     public let devices: DeviceDirectory
+    /// 构建形态（T79/T80）：debug 浮动端口 + 本地更新源；release 固定端口 + GitHub 更新源。
+    public let flavor: BuildFlavor
+    /// 防休眠控制器（T78）：连接期间与断开后 n 分钟持有电源断言。
+    public let sleepPreventer: SleepPreventer
+    /// release 更新源（GitHub 最新 Release，带缓存）；debug 为 nil（走本地文件分享）。
+    public let githubUpdateSource: GitHubUpdateSource?
 
     public init(config: LaunchConfig = LaunchConfig(),
                 settings: SettingsStore = UserDefaultsSettingsStore(),
-                tokenStore: TokenStore = UserDefaultsTokenStore()) {
+                tokenStore: TokenStore = UserDefaultsTokenStore(),
+                flavor: BuildFlavor = .current,
+                powerProvider: PowerAssertionProvider = IOKitPowerAssertionProvider(),
+                updateFetcher: UpdateDataFetching = URLSessionUpdateFetcher()) {
         self.config = config
         self.settings = settings
         self.tokenStore = tokenStore
+        self.flavor = flavor
         if let port = config.portOverride { settings.port = port }
 
         self.registry = SessionRegistry()
@@ -107,15 +118,23 @@ public final class AgentRuntime {
                                   registry: registry,
                                   enableBonjour: !config.noBonjour,
                                   devices: devices,
-                                  macModel: MacModelReader.model())
-        if config.noFileShare {
-            self.fileShare = nil
-        } else {
-            // 主端口 +1；主端口已是 65535 时退而用 -1
-            let sharePort: UInt16 = settings.port == UInt16.max ? settings.port - 1 : settings.port + 1
-            self.fileShare = FileShareServer(port: sharePort, lanGuard: lanGuard)
-        }
+                                  macModel: MacModelReader.model(),
+                                  allowPortFloating: flavor.allowsPortFloating)
+        self.fileShare = nil
         self.loginItem = LoginItemManager(executablePath: Bundle.main.executableURL?.path)
+        // T78：防休眠控制器；已鉴权会话数由注册表异步推送（未鉴权连接不计入）
+        let preventer = SleepPreventer(settings: settings, provider: powerProvider)
+        self.sleepPreventer = preventer
+        self.registry.onAuthenticatedCountChanged = { [weak preventer] count in
+            preventer?.setConnectedCount(count)
+        }
+        // T80：release 从 GitHub 最新 Release 获取 APK 更新信息（后台刷新 + 缓存）
+        if flavor.usesGitHubUpdateSource {
+            self.githubUpdateSource = GitHubUpdateSource(
+                client: GitHubUpdateClient(fetcher: updateFetcher))
+        } else {
+            self.githubUpdateSource = nil
+        }
         // T46：hello-ack 携带 APK 更新信息（分享的是构建产物 APK 且 sidecar 版本文件齐全时才有）
         self.server.apkUpdateProvider = { [weak self] in self?.apkUpdateAnnouncement() }
         router.clientsProvider = { [weak registry] in registry?.count() ?? 0 }
@@ -141,9 +160,15 @@ public final class AgentRuntime {
             Log.e("服务器启动失败：\(error)")
             exit(2)
         }
-        // 捕获不再随启动常开：等手机 subscribe 后由注册表回调自动启停（T42）
-        if let fs = fileShare {
-            // 默认分享构建产物 APK（找不到则留空，待菜单栏手动选择文件）
+        // 同步初始已鉴权会话数（通常为 0；防休眠状态机从干净态开始）
+        sleepPreventer.setConnectedCount(registry.authenticatedCount())
+        // T79：文件分享端口 = 实际主端口 + 1（主端口浮动后随之调整）
+        let actualPort = server.boundPort > 0 ? server.boundPort : settings.port
+        if !config.noFileShare {
+            let sharePort: UInt16 = actualPort == UInt16.max ? actualPort - 1 : actualPort + 1
+            let fs = FileShareServer(port: sharePort, lanGuard: lanGuard)
+            fileShare = fs
+            // 默认分享构建产物 APK（debug：可执行文件同目录优先；找不到则留空，待菜单栏手动选择文件）
             if fs.currentFile == nil,
                let url = FileShareServer.resolveDefaultShareFile(executablePath: Bundle.main.executableURL?.path),
                fs.setFile(url) != nil {
@@ -156,9 +181,11 @@ public final class AgentRuntime {
                 Log.e("文件分享服务启动失败（不影响投屏）：\(error)")
             }
         }
+        // release 构建：启动即触发 GitHub 更新源后台刷新（缓存供 hello-ack 使用）
+        if let source = githubUpdateSource { _ = source.announcement() }
         writeInfoFile()
         Log.i("MacScreen Agent 已启动（pid=\(ProcessInfo.processInfo.processIdentifier)，"
-            + "port=\(settings.port)，mockCapture=\(config.mockCapture)，mockInput=\(config.mockInput)）")
+            + "port=\(actualPort)，mockCapture=\(config.mockCapture)，mockInput=\(config.mockInput)）")
     }
 
     // MARK: - 文件分享辅助（菜单栏用）
@@ -181,14 +208,17 @@ public final class AgentRuntime {
 
     /// 扫码内容（http://局域网IP:端口/file）；未分享文件或服务不可用时为 nil。
     public var shareURLString: String? {
-        guard let fs = fileShare, fs.currentFile != nil else { return nil }
+        guard let fs = fileShare, fs.boundPort > 0, fs.currentFile != nil else { return nil }
         let host = lanHosts.first ?? "127.0.0.1"
         return "http://\(host):\(fs.boundPort)\(FileShareServer.path)"
     }
 
-    /// T46：手机端 APK 更新通知内容（hello-ack 下发）。
-    /// 分享服务就绪、分享的是构建产物 APK、且 APK 旁有合法的 apk-version.json 才返回。
+    /// T46/T80：手机端 APK 更新通知内容（hello-ack 下发）。
+    /// release 走 GitHub 最新 Release（apkUrl）；debug 走本地文件分享（apkPort，需 sidecar）。
     public func apkUpdateAnnouncement() -> ApkUpdateAnnouncement? {
+        if flavor.usesGitHubUpdateSource {
+            return githubUpdateSource?.announcement()
+        }
         guard let fs = fileShare, fs.boundPort > 0, fs.currentFile != nil,
               let info = fs.apkVersionInfo else { return nil }
         return ApkUpdateAnnouncement(versionName: info.versionName,
@@ -196,7 +226,20 @@ public final class AgentRuntime {
                                      port: fs.boundPort)
     }
 
+    /// T78：菜单栏开关防休眠。
+    public func setPreventSleepEnabled(_ enabled: Bool) {
+        settings.preventSleepEnabled = enabled
+        sleepPreventer.settingsChanged()
+    }
+
+    /// T78：菜单栏修改断开后保持防休眠时长（分钟）。
+    public func setSleepPreventMinutes(_ minutes: Int) {
+        settings.sleepPreventMinutes = minutes
+        sleepPreventer.settingsChanged()
+    }
+
     public func stop() {
+        sleepPreventer.stop()
         capture.stop()
         server.stop()
         fileShare?.stop()
@@ -212,10 +255,11 @@ public final class AgentRuntime {
         Host.current().localizedName ?? settings.serverName
     }
 
-    /// 连接信息（选第一个非回环 IPv4；都无则用 127.0.0.1）。
+    /// 连接信息（选第一个非回环 IPv4；都无则用 127.0.0.1）。端口用实际绑定端口。
     public func connectionInfo() -> ConnectionInfo {
         let host = lanHosts.first ?? "127.0.0.1"
-        return ConnectionInfo(host: host, port: settings.port,
+        let port = server.boundPort > 0 ? server.boundPort : settings.port
+        return ConnectionInfo(host: host, port: port,
                               token: tokenStore.token, name: hostName,
                               pairKey: tokenStore.pairKey)
     }
@@ -223,9 +267,10 @@ public final class AgentRuntime {
     /// 写连接信息 JSON（供脚本与 PhoneSimulator / 用户查看）。
     public func writeInfoFile() {
         guard let path = config.infoFile else { return }
+        let actualPort = server.boundPort > 0 ? server.boundPort : settings.port
         var info: [String: Any] = [
             "pid": ProcessInfo.processInfo.processIdentifier,
-            "port": Int(settings.port),
+            "port": Int(actualPort),
             "token": tokenStore.token,
             "pairKey": tokenStore.pairKey,
             "name": hostName,

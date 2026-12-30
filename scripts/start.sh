@@ -13,7 +13,7 @@ PID="$LOGS/agent.pid"
 mkdir -p "$LOGS"
 
 ARGS=(--info-file "$INFO" --log-file "$LOG")
-PORT="${MACSCREEN_PORT:-9700}"
+PORT="${MACSCREEN_PORT:-6607}"
 ARGS+=(--port "$PORT")
 [[ "${MACSCREEN_MOCK:-}" == "1" ]] && ARGS+=(--mock-capture --mock-input)
 

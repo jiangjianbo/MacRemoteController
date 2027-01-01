@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.23-t87"   // T86-T87：视频/协议热路径优化（偏移解码/零分配 H264Au/非阻塞解码器/单次编码广播/动态捕获）与输入批处理合并、no-ack 回执优化、日志 I/O 复用；设置→应用 可核对
+        versionCode = 27
+        versionName = "1.24-t88"   // T88：语音引擎切换不串线（流式→界面式→服务式整链同引擎）+ 流式 EXTRA_PREFER_OFFLINE 离线优先 + MiBrain/Google 5 秒硬限终审实验；设置→应用 可核对
     }
 
     compileOptions {

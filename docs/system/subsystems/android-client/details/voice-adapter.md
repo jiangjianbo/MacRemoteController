@@ -453,3 +453,65 @@ zh-CN）、云端转写用 `SpeechLanguage.iso`、本地大模型 prompt 本地�
   仍抛 AppCompat 主题校验异常，进程崩溃退回配对页（用户复测即此现象）。
 - T84：清单主题直接绑定 `ProxyTranslucentCompat`（编译期资源校验），并 bump `versionCode 25` /
   `versionName 1.22-t84` 重建 `dist` APK 与 sidecar；此后发布流程都必须带最新 APK 产物。
+
+## 18. T88 增量：引擎不串线 + 流式离线优先 + 5 秒硬限终审实验（1.24-t88）
+
+### 18.1 背景（用户复述「还是 5 秒限制」+ 引擎切换要求）
+用户确认语音闪退已修复（T84/T85 后语音可用），但仍受 5 秒收音限制；同时明确要求：
+**小米 MiBrain 与 Google 引擎可切换、走适配器模式、互不混淆**。T65 的流式喂音
+（EXTRA_AUDIO_SOURCE）在真机上从未生效过——本次拉取 MiBrain APK（HyperOS 3.0.309.0
+内置 `MIUIXiaoAiSpeechEngine`，uid 10281）反汇编终审，并实测 Google 引擎全链路。
+
+### 18.2 MiBrain 终审（反汇编 classes.dex/classes2.dex）
+- `AsrActivity.h()`：`SpeechRecognizer.createSpeechRecognizer(ctx, pkg.asr.AsrService)`
+  后 **`startListening(getIntent())` 把启动 Intent 原样透传给服务**——我们附加的任何
+  extra 都能到达 `AsrService`，但：
+- `AsrService.onStartListening` 只读 `phoneCallWakeUp`（boolean）与 `miref`（String）
+  两个 extra；`asr.a.getRecognizerInfo` 另读 `needNlp` 与 `api_key/app_id/client_id/
+  sign_secret/env/type`（AIVS API 凭证覆盖项）。**完全没有 EXTRA_AUDIO_SOURCE 处理**
+  ——服务总自建 `AudioRecordTask` 开自己的麦克风，喂音管道被无视；
+- 权限预检是引擎进程内 `checkSelfPermission(RECORD_AUDIO)` + CTA 检查；HyperOS 对
+  MiBrain 的 RECORD_AUDIO 是 uid 级 foreground 模式（T76 实验 A 的 appops 包级放行
+  无效），引擎进程不在前台即拒（流式路径 40ms 报 insufficient-permissions）；
+- 5 秒硬限 = AIVS `TimeoutManager` 读 `AivsConfig.getInt("asr.recv_timeout", 5)`
+  （引擎全局配置，intent/系统设置不可覆盖），DIALOG_START 定时器收到 RecognizeResult
+  才取消。结论：**MiBrain 应用层无解 5 秒**，维持界面式弹窗（短句+停顿）体验。
+
+### 18.3 Google 引擎终审（真机 logcat 实录，Speech Services 20261014 版）
+- T76 实验 B 复核：不带 PREFER_OFFLINE 的流式喂音被
+  `GoogleTTSRecognitionService` 接受，但走云端（大陆网络 `*.googleapis.com`/google.com
+  全被墙，仅 gstatic/storage.googleapis.com 可达）约 5s 后失败；
+- 新增 `EXTRA_PREFER_OFFLINE=true` 后：服务立刻切**离线 Soda 识别器**
+  （`Initialize Soda [locale: zh-CN], [applicationDomain: AMBIENT_CONTINUOUS]`——正是
+  长语音连续听写域，无 5 秒限制），但
+  `SodaLPDirGenerator: Found matching installed packs: （空）`→
+  `Returning no LP, as MDD does not support locale: zh-CN` → error 12
+  （LANGUAGE_PACK_ERROR）。**MDD（Google 设备端模型分发）清单里根本没有 zh-CN 离线
+  识别包**——「语音识别和语音合成」应用的语言包管理界面（`INSTALL_TTS_DATA` 可拉起）
+  里 zh-CN 只有 TTS 合成语音（语音 I~IV），非识别模型；模型下载走 `*.googleapis.com`
+  被墙。即：有代理网络且 MDD 提供该包的设备上，离线连续识别可用；本机不行；
+- GoogleTTSActivity（RECOGNIZE_SPEECH 界面）= 云端「语音搜索」，大陆网络不可用
+  （用户所见「目前不支持语音搜索功能」即此界面），仅作回退链占位。
+
+### 18.4 本次改动
+1. **流式离线优先**：`StreamingVoiceRecognizer` 按 `config.preferOffline`（本地识别
+   模型模式固定 true）附加 `EXTRA_PREFER_OFFLINE`——装了对应离线包的引擎走本机识别，
+   免云端网络与 5 秒限制；
+2. **引擎不串线（适配器模式收紧）**：工厂按「设置指定引擎 > 小米系引擎」确定本次
+   会话唯一引擎 pkg，`engineScopedChain` 构建 流式 → 界面式 → 服务式 回退链，三环
+   全部按同一 pkg 解析；新增链尾 `EngineBoundRecognizer` 严格绑定该引擎组件（原链尾
+   XiaomiVoiceRecognizer 指定组件解析失败会回绑小米系/默认引擎，存在串线隐患）。
+   显式选 Google 引擎 → 弹窗/服务式都落 Google；默认（空）→ 整链 MiBrain，行为同前；
+3. **可测性**：`StreamingVoiceRecognizer` 增 debug 构建专用 WAV 喂音钩子
+   （`files/voice-test.wav` 存在时改从该 16k/mono/PCM16 文件按实时节奏喂音、用后即删，
+   `adb push` + `run-as cp` 即可无人值守真机验证长语音）；`VoiceModelCatalog` 把
+   checkRecognitionSupport 的 installed/pending 离线模型清单落 AppLog（诊断包可用性）。
+
+### 18.5 真机验证（24117RK2CC · HyperOS 3.0.309.0 / Android 16）
+- 显式 Google 引擎 + localmodel + zh-CN：流式 → Soda error 12（§18.3）→ 回退链全程
+  Google（界面式 GoogleTTSActivity），**无 MiBrain 痕迹**；
+- 默认内置模式：流式 MiBrain 拒（insufficient-permissions）→ 界面式 MiBrain 弹窗 →
+  真实语音识别成功返回（4.2s），链路不落 Google，无闪退；
+- 结论：本设备两类引擎的「>5 秒内置识别」均无应用层解（MiBrain 拒喂音+配置硬限、
+  Google 无 zh-CN 离线包+云端被墙）；长语音走云端/本地大模型模式（180 秒，引擎无关）。
+  有代理网络的设备装上 zh-CN Soda 包后，流式+离线优先即为可用的连续听写路径。

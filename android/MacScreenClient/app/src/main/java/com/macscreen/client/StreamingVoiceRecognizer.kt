@@ -99,6 +99,12 @@ class StreamingVoiceRecognizer private constructor(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // T88：本地识别模型模式（preferOffline=true）离线优先——Google 语音服务接喂音
+            // 但其云端在大陆网络不可达（T76 实验 B）；装了离线包的语言走本机识别，
+            // 不受 recv_timeout=5 类云端会话限制，是小米设备长语音的可用路径。
+            if (config.preferOffline == true) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, WavEncoder.SAMPLE_RATE)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
@@ -141,6 +147,14 @@ class StreamingVoiceRecognizer private constructor(
 
     /** 应用侧采音写入管道：写端由本线程持有，退出循环时关闭 = 结束会话信号。 */
     private fun startWriter(pipeWriteEnd: ParcelFileDescriptor) {
+        // T88 实验钩子（仅 debug 构建）：files/voice-test.wav 存在时改从该 WAV 文件喂音，
+        // 用于 adb 驱动的真机自动化验证（无需人声）；正式使用不会命中。
+        val wav = debugWavFile()
+        if (wav != null) {
+            AppLog.i(TAG, "实验：从 WAV 文件喂音 ${wav.name} (${wav.length()}B)")
+            streamWavIntoPipe(wav, pipeWriteEnd)
+            return
+        }
         val minBuf = AudioRecord.getMinBufferSize(
             WavEncoder.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val audio = if (minBuf > 0) AudioRecord(
@@ -259,6 +273,52 @@ class StreamingVoiceRecognizer private constructor(
         writeEnd = null
         readEnd = null
     }
+
+    /** T88 实验源：debug 构建且 files/voice-test.wav 存在时返回该文件（喂音后删除防重复触发）。 */
+    private fun debugWavFile(): java.io.File? {
+        if (!isDebugBuild()) return null
+        val f = java.io.File(activity.filesDir, "voice-test.wav")
+        if (!f.exists() || f.length() <= 44L) return null
+        // 用后即删：同一段音频只喂一次，之后恢复真实麦克风路径
+        return f
+    }
+
+    /** T88：16kHz/单声道/PCM16 WAV 文件 → 管道，100ms 块按实时节奏写入；EOF 关写端收尾。 */
+    private fun streamWavIntoPipe(wav: java.io.File, pipeWriteEnd: ParcelFileDescriptor) {
+        Thread {
+            val out = ParcelFileDescriptor.AutoCloseOutputStream(pipeWriteEnd)
+            try {
+                java.io.DataInputStream(wav.inputStream().buffered()).use { din ->
+                    // 跳过 44 字节标准 WAV 头（WavEncoder 产物），到 PCM 数据
+                    val header = ByteArray(44)
+                    din.readFully(header)
+                    val block = ByteArray(6400)   // 100ms @16k 16bit mono
+                    while (!stopped) {
+                        var off = 0
+                        while (off < block.size) {
+                            val n = din.read(block, off, block.size - off)
+                            if (n < 0) {
+                                if (off == 0) return@use
+                                // 文件尾不足整块：补零凑整后发出
+                                java.util.Arrays.fill(block, off, block.size, 0.toByte())
+                            } else off += n
+                        }
+                        out.write(block)
+                        Thread.sleep(100)   // 实时节奏，引擎 VAD 按正常语速判定
+                    }
+                }
+            } catch (e: Exception) {
+                AppLog.w(TAG, "WAV 喂音结束：${e.message}")
+            } finally {
+                try { out.close() } catch (_: Exception) {}   // 关写端 = EOF = 引擎收尾
+                writeClosed = true
+                wav.delete()
+            }
+        }.also { it.start() }
+    }
+
+    private fun isDebugBuild(): Boolean =
+        (activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     companion object {
         private const val TAG = "StreamingVoice"

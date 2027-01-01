@@ -291,3 +291,5 @@
 ## 阶段十一：更新链路与语音闪退修复——已完成，条目移入 task-history.md
 
 ## 阶段十二：热路径性能优化（Batch 1 + Batch 2）——已完成，条目移入 task-history.md
+
+## 阶段十三：语音引擎切换与长语音终审——已完成，条目移入 task-history.md

@@ -359,3 +359,23 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       drag/scroll（不跨离散事件边界）、批量写出且连续事件带 no-ack；`CursorLogFile`/`AppLog`
       复用追加写入句柄与格式化器保持 write-through/轮转/补报语义；同步协议与设计文档、单测、
       重建 dist APK（versionCode 26 / 1.23-t87）与真机回归验证。
+
+## 阶段十三：语音引擎切换与长语音终审
+
+- [x] T88 语音「还是 5 秒限制」终审 + 引擎切换不串线（用户确认闪退已修但仍有 5 秒限制，
+      要求小米/Google 引擎按适配器模式可切换互不混淆）：拉取 MiBrain APK（HyperOS
+      3.0.309.0）反汇编终审——AsrActivity 把启动 Intent 原样透传 AsrService，但服务只读
+      phoneCallWakeUp/miref 两个 extra，完全没有 EXTRA_AUDIO_SOURCE 处理（总自建
+      AudioRecordTask 开自己的麦）；5 秒硬限 = AivsConfig asr.recv_timeout=5 引擎全局配置
+      intent 不可覆盖，MiBrain 应用层无解。真机实测 Google 引擎：EXTRA_PREFER_OFFLINE 使
+      GoogleTTSRecognitionService 切离线 Soda（AMBIENT_CONTINUOUS 长语音域、无 5 秒限），
+      但 MDD 不提供 zh-CN 识别包（error 12，语言包界面里 zh-CN 只有 TTS 语音）且模型下载
+      走 *.googleapis.com 被墙——本机两类引擎均无应用层 >5 秒解，长语音维持云端/本地大模型
+      （180s）路径。改动：①StreamingVoiceRecognizer 按 preferOffline 附加
+      EXTRA_PREFER_OFFLINE；②工厂 engineScopedChain 整条回退链（流式→界面式→服务式）按
+      唯一引擎 pkg 解析、新增链尾 EngineBoundRecognizer 严格绑定不跨引擎（显式 Google 不落
+      MiBrain 弹窗，默认仍整链 MiBrain 行为不变）；③debug 构建 WAV 喂音测试钩子（adb 无人
+      值守验证长语音）+ VoiceModelCatalog 离线模型清单落日志；④docs voice-adapter.md §18
+      终审实验与契约固化。验证：真机（24117RK2CC/Android 16）显式 Google 引擎全链 Google、
+      默认路径 MiBrain 弹窗真实识别成功/空结果 TIMEOUT 判定、无闪退；build.sh 全量（Mac
+      191 测、Android core 全测+APK）；versionCode 27（1.24-t88）已装机。

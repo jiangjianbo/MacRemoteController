@@ -93,6 +93,11 @@ object VoiceModelCatalog {
                         val models = (model(support.installedOnDeviceLanguages, true) +
                             model(support.pendingOnDeviceLanguages, false))
                             .sortedByDescending { it.installed }
+                        // T88：离线模型清单落日志——「长语音无 5 秒限」依赖 Google 引擎的
+                        // 已装离线包，诊断时可直接从 AppLog 判断可用性
+                        AppLog.i("VoiceModel", "离线识别模型：installed=[" +
+                            support.installedOnDeviceLanguages.joinToString() + "] pending=[" +
+                            support.pendingOnDeviceLanguages.joinToString() + "]")
                         finish(fallback + models, null)
                     }
 

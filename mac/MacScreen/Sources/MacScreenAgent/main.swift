@@ -143,9 +143,16 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
     }
 
     @objc func openLogs() {
-        let dir = runtime.config.logFile.map { ($0 as NSString).deletingLastPathComponent }
-            ?? "~/Library/Logs"
-        NSWorkspace.shared.open(URL(fileURLWithPath: (dir as NSString).expandingTildeInPath))
+        let dir: String
+        if let path = Log.shared.path, !path.isEmpty {
+            dir = (path as NSString).deletingLastPathComponent
+        } else if let configPath = runtime.config.logFile, !configPath.isEmpty {
+            dir = (configPath as NSString).deletingLastPathComponent
+        } else {
+            dir = (FileManager.default.homeDirectoryForCurrentUser.path as NSString)
+                .appendingPathComponent("Library/Logs/LAN-Mac-Controller")
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: dir))
     }
 
     @objc func quit() {
@@ -339,6 +346,7 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
            let file = runtime.fileShare?.currentFile {
             let sizeText = ByteCountFormatter.string(
                 fromByteCount: Int64(runtime.fileShare?.currentFileSize ?? 0), countStyle: .file)
+            let modifiedText = FileShareServer.modificationText(for: file)
             if let qrCG = QRCodeService.qrImage(content: shareURL, sizePx: 320) {
                 imageView?.image = NSImage(cgImage: qrCG, size: NSSize(width: 320, height: 320))
             } else {
@@ -346,6 +354,7 @@ public final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDel
             }
             textField?.stringValue = """
             \(file.lastPathComponent)（\(sizeText)）
+            最后修改：\(modifiedText)
             手机扫码后浏览器将开始下载：
             \(shareURL)
             注意：同网段设备均可下载该文件。
@@ -422,11 +431,14 @@ extension MenuBarController: NSTableViewDataSource, NSTableViewDelegate {
 
 // MARK: - 入口
 
-let config = LaunchConfig.parse(CommandLine.arguments)
-
-if let logFile = config.logFile {
-    Log.shared.setup(file: logFile)
+var config = LaunchConfig.parse(CommandLine.arguments)
+if config.logFile?.isEmpty != false {
+    // T83：Finder 双击启动（无 --log-file）时 stderr 不可见——默认落盘到
+    // ~/Library/Logs/LAN-Mac-Controller/agent.log，菜单栏「打开日志目录」与手机日志
+    // 目录均据此定位；显式 --log-file 保持原样（e2e/start.sh 用仓库 logs/）。
+    config.logFile = LaunchConfig.defaultLogPath()
 }
+Log.shared.setup(file: config.logFile)
 
 if config.daemon {
     // 后台模式：无 UI，信号优雅退出

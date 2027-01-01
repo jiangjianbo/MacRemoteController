@@ -1,4 +1,5 @@
 import XCTest
+import CFNetwork
 @testable import MacScreenCore
 
 // MARK: - T78 防休眠（SleepPreventer）
@@ -271,6 +272,81 @@ final class UpdateSourceTests: XCTestCase {
         }
         XCTAssertEqual(source.announcement()?.versionCode, 26, "后台刷新后应更新缓存")
         XCTAssertEqual(fetcher.callCount(), 4)
+    }
+}
+
+// MARK: - T85 GitHub 更新检查代理与 debug 行为
+
+final class UpdateProxyTests: XCTestCase {
+    private let httpsURL = URL(string: "https://api.github.com/repos/jiangjianbo/MacRemoteController/releases/latest")!
+    private let httpURL = URL(string: "http://example.com/release.json")!
+
+    func testPrefersHttpsProxyForHttpsTarget() {
+        let env = ["HTTPS_PROXY": "http://127.0.0.1:7890", "http_proxy": "127.0.0.1:8888"]
+        guard case .proxy(let endpoint) = UpdateProxyResolver.resolve(for: httpsURL, environment: env) else {
+            return XCTFail("应优先命中 HTTPS_PROXY")
+        }
+        XCTAssertEqual(endpoint.kind, UpdateProxyEndpoint.Kind.http)
+        XCTAssertEqual(endpoint.host, "127.0.0.1")
+        XCTAssertEqual(endpoint.port, 7890)
+        XCTAssertEqual(endpoint.sourceName, "HTTPS_PROXY")
+    }
+
+    func testFallsBackToHttpProxyAndAllProxy() throws {
+        let env1 = ["http_proxy": "http://10.0.0.2:8080"]
+        guard case .proxy(let ep1) = UpdateProxyResolver.resolve(for: httpsURL, environment: env1) else {
+            return XCTFail("仅设置 http_proxy 时也应作为 https 目标代理")
+        }
+        XCTAssertEqual(ep1.host, "10.0.0.2")
+        XCTAssertEqual(ep1.port, 8080)
+        XCTAssertEqual(ep1.sourceName, "http_proxy")
+
+        let env2 = ["ALL_PROXY": "socks5://127.0.0.1:1080"]
+        guard case .proxy(let ep2) = UpdateProxyResolver.resolve(for: httpsURL, environment: env2) else {
+            return XCTFail("all_proxy 应被识别")
+        }
+        XCTAssertEqual(ep2.kind, .socks5)
+        XCTAssertEqual(ep2.port, 1080)
+    }
+
+    func testNoProxyVariablesMeansDirect() {
+        XCTAssertEqual(UpdateProxyResolver.resolve(for: httpsURL, environment: [:]), .direct)
+        XCTAssertEqual(UpdateProxyResolver.resolve(for: httpsURL, environment: ["http_proxy": "  "]), .direct)
+    }
+
+    func testNoProxyBypassesProxy() {
+        let env = ["https_proxy": "http://127.0.0.1:7890", "NO_PROXY": "localhost,.example-six.example,github.com"]
+        XCTAssertEqual(UpdateProxyResolver.resolve(for: httpsURL, environment: env),
+                       .bypassedByNoProxy("github.com"))
+        let envSub = ["https_proxy": "http://127.0.0.1:7890", "no_proxy": ".github.com"]
+        XCTAssertEqual(UpdateProxyResolver.resolve(for: httpsURL, environment: envSub),
+                       .bypassedByNoProxy(".github.com"))
+        let envPort = ["https_proxy": "http://127.0.0.1:7890", "no_proxy": "api.github.com:8443"]
+        guard case .proxy = UpdateProxyResolver.resolve(for: httpsURL, environment: envPort) else {
+            return XCTFail("no_proxy 带不同端口不应命中")
+        }
+    }
+
+    func testInvalidProxyValueIgnored() {
+        XCTAssertEqual(UpdateProxyResolver.resolve(for: httpsURL, environment: ["https_proxy": "ftp://127.0.0.1:21"]),
+                       .invalid(name: "https_proxy"))
+        XCTAssertEqual(UpdateProxyResolver.resolve(for: httpsURL, environment: ["https_proxy": "http://"]),
+                       .invalid(name: "https_proxy"))
+    }
+
+    func testBareHostPortDefaultsToHttpProxy() throws {
+        let ep = try XCTUnwrap(UpdateProxyResolver.parse("127.0.0.1:7890", sourceName: "https_proxy"))
+        XCTAssertEqual(ep.kind, .http)
+        XCTAssertEqual(ep.host, "127.0.0.1")
+        XCTAssertEqual(ep.port, 7890)
+        XCTAssertEqual(ep.scheme, "http")
+        XCTAssertEqual(ep.connectionProxyDictionary[kCFNetworkProxiesHTTPSProxy as String] as? String, "127.0.0.1")
+        XCTAssertEqual(ep.connectionProxyDictionary[kCFNetworkProxiesHTTPSPort as String] as? Int, 7890)
+    }
+
+    func testDebugFlavorDoesNotUseGitHubUpdateSource() {
+        XCTAssertFalse(BuildFlavor.debug.usesGitHubUpdateSource, "debug 构建不得检查 GitHub")
+        XCTAssertTrue(BuildFlavor.release.usesGitHubUpdateSource)
     }
 }
 

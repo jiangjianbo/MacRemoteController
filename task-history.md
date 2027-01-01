@@ -329,3 +329,15 @@ README 人工验证清单头部注明设计依据。链接检查通过。
       百分比/安装就绪/失败恢复文案与状态，保留首次自动弹窗一次；iOS ScreenViewer 顶部新增
       全宽主色更新横幅（≥52pt，点击打开 Release 页，全屏按钮下移避让），en/zh 双语文案；
       文档 interaction.md 交互与线框图同步（更新横幅为页面级组件，不属恒定内容层）。
+- [x] T82 Mac 手机下载窗口提示文字显示共享文件最后修改时间：`FileShareServer.modificationText`
+      本地时区 `yyyy-MM-dd HH:mm`（读取失败「未知」），`showShareWindow` 追加「最后修改：…」；
+      新增 FileShareTests 2 项与默认日志路径测试。
+- [x] T83 更新提示链路修复与可观测性：更新源/检查/下发/下载全链路日志；无 `--log-file` 时
+      默认落盘 `~/Library/Logs/LAN-Mac-Controller/agent.log` 且「打开日志目录」定位到该目录；
+      release GitHub 无可用结果时回退本地分享 APK；Android 更新判断/下载写 AppLog；
+      versionCode 25（1.22-t84），重建 dist APK 与 sidecar。
+- [x] T84 修复最新版手机端点击语音闪退：SpeechActivityProxy 清单主题直接指定
+      ProxyTranslucentCompat（T75 契约补强），并同步 dist APK（旧产物停在 T75 修复前）。
+- [x] T85 GitHub 更新检查代理与容错：release Mac 按环境变量优先走 http/https/all_proxy
+      （支持 socks5、no_proxy 例外），无代理直连；代理失败回退直连；超时/网络/解析失败只记日志
+      不影响业务；iOS Debug 同样跳过；单测覆盖代理解析优先级与直连回退。

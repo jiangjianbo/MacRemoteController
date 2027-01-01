@@ -210,11 +210,16 @@ final class SessionModel: ObservableObject {
 
     /// T80：查询 GitHub 最新 Release，版本比本机 CFBundleShortVersionString 新时展示更新横幅。
     private func checkForUpdate() {
+#if DEBUG
+        // T85：Debug 构建不联网检查 GitHub（避免开发/无代理环境无谓等待）
+        return
+#else
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         updateChecker.check(currentVersion: current) { [weak self] info in
             guard let self = self, self.connected else { return }
             self.appUpdate = info
         }
+#endif
     }
 
     private func handleClosed(_ reason: String?) {

@@ -252,6 +252,8 @@ public final class FileShareServer {
             connection.send(content: headData, completion: .contentProcessed { _ in connection.cancel() })
             return
         }
+        let peer = connection.currentPath?.remoteEndpoint?.debugDescription ?? "unknown"
+        Log.i("手机下载文件：\(url.lastPathComponent)（来自 \(peer)）")
         connection.send(content: headData, completion: .contentProcessed { error in
             if error == nil {
                 self.streamFile(connection: connection, url: url, offset: 0, handle: nil)
@@ -265,6 +267,7 @@ public final class FileShareServer {
     private func streamFile(connection: NWConnection, url: URL, offset: UInt64, handle: FileHandle?) {
         guard offset < shareSize else {
             if let handle = handle { try? handle.close() }
+            Log.i("文件发送完成：\(url.lastPathComponent)（\(shareSize) 字节）")
             connection.cancel()
             return
         }
@@ -311,6 +314,18 @@ public final class FileShareServer {
     /// APK 版本 sidecar 路径：与 APK 同目录的 apk-version.json（T46 更新提示）。
     public static func sidecarURL(forApk apkURL: URL) -> URL {
         apkURL.deletingLastPathComponent().appendingPathComponent("apk-version.json")
+    }
+
+    /// T82：共享文件最后修改时间（本地时区 yyyy-MM-dd HH:mm），读取失败返回「未知」。
+    public static func modificationText(for url: URL, timeZone: TimeZone = .current) -> String {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let date = attrs[.modificationDate] as? Date else { return "未知" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.string(from: date)
     }
 
     /// 解析 sidecar JSON {"versionName": String, "versionCode": Int>0}；缺失/非法返回 nil。

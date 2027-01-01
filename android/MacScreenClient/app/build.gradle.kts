@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.21-t69"   // T66-T69 两端 UI 平台规范改造（Android Material 3 + iOS 16 HIG）+ 深色失效/设置页下拉崩溃修复；树上并行含未提交的 T73 真机画面几何修复（曾占位 1.20-t73/23）；设置→应用 可核对
+        versionCode = 25
+        versionName = "1.22-t84"   // T78-T84：防休眠/固定端口 6607/更新链路可观测性与本地更新触发/语音闪退修复（清单直接绑定 AppCompat 透明主题）；设置→应用 可核对
     }
 
     compileOptions {

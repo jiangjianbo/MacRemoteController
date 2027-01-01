@@ -204,6 +204,12 @@ public final class Session {
         scheduleIdleWatchdog()
         Log.i("设备已连接：\(deviceName) (\(connection.peerAddress))")
         let apk = apkUpdateProvider?()
+        if let apk = apk {
+            let source = apk.url.map { "GitHub \($0)" } ?? "本地分享端口 \(apk.port)"
+            Log.i("下发更新提示：\(apk.versionName)（code=\(apk.versionCode)）→ \(deviceName)，来源：\(source)")
+        } else {
+            Log.i("未下发更新提示：无可用 APK 版本信息（\(deviceName)）")
+        }
         let ack = ServerEvent.helloAck(serverName: router.serverName,
                                        protocolVersion: Self.protocolVersion,
                                        mock: router.mockMode,

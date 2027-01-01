@@ -287,3 +287,5 @@
       矩形判定抽 core MouseMapper.insideRect + 2 项单测。
 
 ## 阶段十：远程可靠性、固定端口与更新体验——已完成，条目移入 task-history.md
+
+## 阶段十一：更新链路与语音闪退修复——已完成，条目移入 task-history.md

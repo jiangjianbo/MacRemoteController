@@ -15,6 +15,12 @@ public struct LaunchConfig {
 
     public init() {}
 
+    /// T83：未指定 --log-file 时的默认日志路径（Finder 双击/launchd 也持久落盘，
+    /// 菜单栏「打开日志目录」与手机日志目录均据此定位）。
+    public static func defaultLogPath(homeDirectory: String = FileManager.default.homeDirectoryForCurrentUser.path) -> String {
+        (homeDirectory as NSString).appendingPathComponent("Library/Logs/LAN-Mac-Controller/agent.log")
+    }
+
     /// 解析命令行参数。支持：--daemon --port N --mock-capture --mock-input
     /// --no-mock-fallback --no-bonjour --no-fileshare --info-file PATH --log-file PATH --help
     public static func parse(_ args: [String]) -> LaunchConfig {
@@ -177,12 +183,27 @@ public final class AgentRuntime {
             // 辅助服务：失败不阻断主服务
             do {
                 try fs.start()
+                if let file = fs.currentFile {
+                    if let info = fs.apkVersionInfo {
+                        Log.i("本地分享 APK 版本：\(info.versionName)（code=\(info.versionCode)），"
+                            + "文件：\(file.path)，分享端口 \(fs.boundPort)")
+                    } else {
+                        Log.e("本地分享 APK 缺少 apk-version.json（\(FileShareServer.sidecarURL(forApk: file).path)），手机端不会收到更新提示")
+                    }
+                } else {
+                    Log.i("文件分享未找到默认 APK（可在菜单栏「手机扫码下载 APK…」选择文件）")
+                }
             } catch {
                 Log.e("文件分享服务启动失败（不影响投屏）：\(error)")
             }
         }
-        // release 构建：启动即触发 GitHub 更新源后台刷新（缓存供 hello-ack 使用）
-        if let source = githubUpdateSource { _ = source.announcement() }
+        // release 构建：启动即触发 GitHub 更新源后台刷新（缓存供 hello-ack 使用）；
+        // debug 构建不检查 GitHub（仅本地文件分享源）
+        if let source = githubUpdateSource {
+            _ = source.announcement()
+        } else {
+            Log.i("更新源：本地文件分享（debug 构建不检查 GitHub）")
+        }
         writeInfoFile()
         Log.i("MacScreen Agent 已启动（pid=\(ProcessInfo.processInfo.processIdentifier)，"
             + "port=\(actualPort)，mockCapture=\(config.mockCapture)，mockInput=\(config.mockInput)）")
@@ -214,11 +235,22 @@ public final class AgentRuntime {
     }
 
     /// T46/T80：手机端 APK 更新通知内容（hello-ack 下发）。
-    /// release 走 GitHub 最新 Release（apkUrl）；debug 走本地文件分享（apkPort，需 sidecar）。
+    /// release 优先 GitHub 最新 Release（apkUrl）；GitHub 暂无可用结果（如旧 Release 缺
+    /// sidecar/网络失败）时回退本地文件分享（apkPort），保证本地构建产物仍可分发。
+    /// debug 直接走本地文件分享（apkPort，需 sidecar）。
     public func apkUpdateAnnouncement() -> ApkUpdateAnnouncement? {
         if flavor.usesGitHubUpdateSource {
-            return githubUpdateSource?.announcement()
+            if let remote = githubUpdateSource?.announcement() { return remote }
+            if let local = localShareAnnouncement() {
+                Log.i("GitHub 更新源暂无结果，回退本地分享 APK：\(local.versionName)（code=\(local.versionCode)）")
+                return local
+            }
+            return nil
         }
+        return localShareAnnouncement()
+    }
+
+    private func localShareAnnouncement() -> ApkUpdateAnnouncement? {
         guard let fs = fileShare, fs.boundPort > 0, fs.currentFile != nil,
               let info = fs.apkVersionInfo else { return nil }
         return ApkUpdateAnnouncement(versionName: info.versionName,

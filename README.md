@@ -34,7 +34,7 @@
 - **扫码配对**：菜单栏「配对二维码」→ 手机 App「扫码连接」对准扫。
 - **自动发现**：手机 App「自动发现」列表会列出 Bonjour 广播的 `_macscreen._tcp` 服务。
 - **手动**：在手机上输入 IP / 端口 / 令牌。
-- **手机扫码下载 APK**：菜单栏「手机扫码下载 APK…」弹出二维码窗口，手机浏览器扫码（或访问该 URL）即可经局域网直接下载客户端 APK，无需数据线/sideStore。默认自动发现构建产物 APK（优先 `dist/LAN-Mac-Controller-debug.apk`，其次 Android 输出目录）；窗口下方「选择文件…」按钮可改为分享**任意文件**（PDF/zip 均可），选完文件名/大小即时刷新，下载地址不变。
+- **手机扫码下载 APK**：菜单栏「手机扫码下载 APK…」弹出二维码窗口，手机浏览器扫码（或访问该 URL）即可经局域网直接下载客户端 APK，无需数据线/sideStore。默认自动发现构建产物 APK（优先 `dist/LAN-Mac-Controller-debug.apk`，其次 Android 输出目录）；窗口显示文件名、大小与**最后修改时间**，下方「选择文件…」按钮可改为分享**任意文件**（PDF/zip 均可），选完文件名/大小/最后修改时间即时刷新，下载地址不变。
 
 ### Mac 端运行方式
 
@@ -56,6 +56,8 @@ macscreen-agent [--daemon] [--port N] [--mock-capture] [--mock-input]
 - `--mock-capture` / `--mock-input`：用内置 Mock 替代真实录屏/输入注入（无权限或调试用）。
 - 默认策略：真实捕获不可用（缺屏幕录制权限）时自动降级到 Mock，可用 `--no-mock-fallback` 禁止。
 - `--no-fileshare`：关闭文件分享服务（默认开启，找到可分享文件时才实际提供下载）。
+- **日志**：不传 `--log-file`（Finder 双击 `.app` / launchd）默认写入 `~/Library/Logs/LAN-Mac-Controller/agent.log`，手机日志写入同目录 `phone-logs/`；`scripts/start.sh` 显式写仓库 `logs/agent.log`。菜单栏「打开日志目录」直接打开当前的日志所在目录。更新全链路（本地 APK 版本/缺 sidecar 原因、GitHub 检查结果、hello-ack 下发版本与来源、`GET /file` 下载、手机端 `Update`/`ApkUpdater` 判定与下载进度）都会落盘，便于排查「为什么没提示升级」。
+- **GitHub 更新检查（release Mac）与代理**：按 `https_proxy`/`HTTPS_PROXY`/`http_proxy`/`HTTP_PROXY`/`all_proxy`/`ALL_PROXY` 等环境变量优先走代理（`no_proxy`/`NO_PROXY` 例外；支持 http 与 socks5 代理地址，裸 `host:port` 按 http 代理），未设置则直连；代理不可用时自动回退直连并记录原因。GitHub 检查在后台队列执行、失败只记日志并回退本地文件分享 APK，不影响配对/投屏/输入等正常业务。注意 Finder 双击启动继承的是 launchd 环境变量（终端 `.zshrc` 中 export 的不一定生效，可用 `launchctl setenv https_proxy http://127.0.0.1:7890` 后再启动）。**debug 构建不检查 GitHub**（`swift run`/debug `.app`/`scripts/start.sh` 仅用本地文件分享；iOS Debug 构建同样跳过）。
 
 ### 开机启动 / 后台
 
@@ -91,9 +93,9 @@ macscreen-agent [--daemon] [--port N] [--mock-capture] [--mock-input]
 6. 🎤 语音输入：设置里四选一（识别语言跟随界面语言）——「内置语音识别」（系统 SpeechRecognizer；检测到多个引擎时给下拉框，选定按组件绑定不经系统默认。小米/红米/POCO 自动走**小米专用适配器**：直连 MiBrain `com.xiaomi.mibrain.speech`。投屏页语音输入优先走**流式识别**（T65，Android 13+）：本应用自己开麦、把音频管道喂给引擎 （EXTRA_AUDIO_SOURCE + EXTRA_SEGMENTED_SESSION），无引擎弹窗、无 5 秒硬限，可长段连续说话（上限 180 秒），超长结果（≥40 字）自动进多行编辑界面可校对再发送；引擎不支持喂音时自动回退引擎弹窗链路（界面式，单次硬限 5 秒、页面顶部「🎙 请说话 3→2→1」倒计时引导，适合短指令）；设置页「测试语音识别」固定走引擎弹窗短测试链路；其余设备走**标准适配器**，优先离线并自动诊断环境，不可用给针对性指导与「去处理/改用云端」跳转。适配机制与 ROM 差异详见 [voice-adapter 详细设计](docs/system/subsystems/android-client/details/voice-adapter.md)）、「本地识别模型」（离线优先，Android 13+ 可枚举已装/可下载模型）、「云端转写」（OpenAI 兼容 `/audio/transcriptions` 或直接 POST WAV，可配 URL/Key/模型）、「本地大模型 API」（录音 → WAV → 本机/局域网 **OpenAI 兼容端点**的 `chat/completions`（`input_audio`），适配 Google AI Edge Gallery 社区 fork（Edge Server 为 PR #647 能力，官方 Play 版未内置）、Ollama、llama.cpp server 等；填服务地址 → 「检测模型」→ 选模型）。
    非小米国产机（无谷歌框架）用内置/本地识别需：谷歌框架 + Google「Speech Recognition & Synthesis」（com.google.android.tts）+ 系统默认语音识别选 Google + 解除省电冻结，且需可访问谷歌网络——**大陆网络建议直接用云端转写**。设置页顶部显示实际生效的适配器与系统画像，并有「测试语音识别」按钮按表单当前配置实测一次（未保存也生效）。
    麦克风权限：投屏页开始语音、设置页进入时都会检查；缺权限给出提示与「去权限设置/去授权麦克风」按钮（曾选「不再询问」后这是唯一入口）。投屏页点语音权限不足一律给跳转按钮（T56）：本应用缺权限跳本应用设置；本应用权限正常而语音引擎应用（MiBrain/Google 等）被撤了麦克风权限则提示并跳该引擎应用设置页；从设置页授权返回后自动继续刚才的语音。
-7. 调试日志上报（T55）：设置页「把调试日志上报给电脑端」默认开启——连接期间手机把本地日志（连接/语音引擎发现与绑定决策/识别错误码）每 10 秒批量发给电脑端，落盘到仓库 `logs/phone-logs/<设备名>-<deviceId 前8位>.log`（每批首行带时间戳与设备名，超 1MB 自动轮转 .old），电脑端看文件即可排障，无需 adb logcat。
-7. 多语言与外观（T62）：界面自动跟随系统语言（内置简体中文与英文，其余回退英文）与系统深色模式（继承厂商主题/动态取色——投屏画面上的浮动工具栏、语音覆盖层等「内容层」保持白字+半透明黑衬底不随主题变化）；设置页新增「语言与外观」——语言可手动指定（跟随系统/简体中文/English），Android 13+ 由系统接管（与「系统设置→应用语言」互通、系统持久化），更低版本应用内记忆并自动重建页面；深色模式可手动指定（跟随系统/浅色/深色），手动值全版本由应用自身按 uiMode 资源限定符覆盖（主题两份：values 浅色 / values-night 深色，厂商 ROM 的系统深色 API 不响应也生效），「跟随系统」时系统亮暗切换随 Activity 重建生效；语音识别语言跟随当前界面语言一起切换（小米适配器中文统一 zh-CN）；连接/语音错误文案全部本地化。全部按钮图标化并附 contentDescription（无障碍服务可读）。
-8. 熄屏休眠再解锁后自动重连恢复画面（熄屏期间 ping 被系统推迟，连接可能被 Mac 端空闲看门狗掐断）。
+7. 调试日志上报（T55）：设置页「把调试日志上报给电脑端」默认开启——连接期间手机把本地日志（连接/语音引擎发现与绑定决策/识别错误码/更新判定与下载）每 10 秒批量发给电脑端，落盘到 Mac 日志同目录的 `phone-logs/<设备名>-<deviceId 前8位>.log`（`scripts/start.sh` 为仓库 `logs/phone-logs/`；Finder 启动为 `~/Library/Logs/LAN-Mac-Controller/phone-logs/`；每批首行带时间戳与设备名，超 1MB 自动轮转 .old），电脑端看文件即可排障，无需 adb logcat。
+8. 多语言与外观（T62）：界面自动跟随系统语言（内置简体中文与英文，其余回退英文）与系统深色模式（继承厂商主题/动态取色——投屏画面上的浮动工具栏、语音覆盖层等「内容层」保持白字+半透明黑衬底不随主题变化）；设置页新增「语言与外观」——语言可手动指定（跟随系统/简体中文/English），Android 13+ 由系统接管（与「系统设置→应用语言」互通、系统持久化），更低版本应用内记忆并自动重建页面；深色模式可手动指定（跟随系统/浅色/深色），手动值全版本由应用自身按 uiMode 资源限定符覆盖（主题两份：values 浅色 / values-night 深色，厂商 ROM 的系统深色 API 不响应也生效），「跟随系统」时系统亮暗切换随 Activity 重建生效；语音识别语言跟随当前界面语言一起切换（小米适配器中文统一 zh-CN）；连接/语音错误文案全部本地化。全部按钮图标化并附 contentDescription（无障碍服务可读）。
+9. 熄屏休眠再解锁后自动重连恢复画面（熄屏期间 ping 被系统推迟，连接可能被 Mac 端空闲看门狗掐断）。
 
 ## 快速开始（iOS 端）
 
@@ -161,7 +163,7 @@ Mock 策略：两端核心逻辑均可在无硬件/无权限环境下验证（Mo
       「本地识别模型」下拉框能列出/回退「跟随系统语言」。
 - [ ] 麦克风权限引导：拒绝权限后投屏页弹「需要麦克风权限」对话框、「去权限设置」
       能跳到本应用系统设置页；设置页顶部出现红色警告与「去授权麦克风」按钮。
-- [ ] 调试日志上报：手机连接后仓库 `logs/phone-logs/` 出现设备日志文件，内容含 ROM 画像与语音绑定决策；设置页关闭开关后不再增长
+- [ ] 调试日志上报：手机连接后 Mac 日志同目录 `phone-logs/`（`start.sh` 为仓库 `logs/phone-logs/`，Finder 启动为 `~/Library/Logs/LAN-Mac-Controller/phone-logs/`）出现设备日志文件，内容含 ROM 画像与语音绑定决策；设置页关闭开关后不再增长
 - [ ] 投屏页语音权限引导（T56）：撤掉应用麦克风权限后点 🎤 出现「需要麦克风权限」对话框且按钮可跳设置；在设置里授权返回后语音自动开始；引擎应用（MiBrain 等）缺麦克风权限时点 🎤 出现「语音引擎缺少麦克风权限」并跳该引擎设置页
 - [ ] 语音设置页测试按钮（T57）：选内置识别点「测试语音识别」说话，能弹「识别成功：<所说文本>」；切本地模型/云端模式测试路径各自生效；聆听中再点可提前结束；15s 无结果弹超时提示
 - [ ] 设置页测试权限引导（T58）：测试时本应用缺麦克风权限弹「需要麦克风权限」可跳设置；引擎应用缺麦克风权限弹「语音引擎缺少麦克风权限」并跳该引擎设置页
@@ -188,9 +190,20 @@ Mock 策略：两端核心逻辑均可在无硬件/无权限环境下验证（Mo
 - [ ] 防休眠（T78）：手机连接期间 `pmset -g assertions` 出现 `MacScreen remote control`（显示+系统两类断言）；
       断开后默认保持 30 分钟再释放；菜单栏可关闭开关/切换 0/5/15/30/60/120 分钟；退出 Agent 立即释放；
       空闲等待超过系统锁屏时间验证不会自动锁屏（主动锁屏不在防护范围）。
-- [ ] 更新体验（T80/T81）：debug Mac 可执行文件同目录放新版 APK + `apk-version.json`，连接后 Android
-      顶部出现全宽主色更新横幅，点击下载安装；release Mac 从 GitHub 最新 Release 读取 `apkUrl` 下发，
-      Android 经该地址下载；iOS 连接后查询 GitHub 最新 Release，版本更高时顶部出现横幅点击打开 Release 页。
+- [ ] 更新体验（T80/T81/T83）：debug Mac 可执行文件同目录放新版 APK + `apk-version.json`（versionCode 高于已装版），
+      连接后 Android 顶部出现全宽主色更新横幅，点击下载安装；release Mac 从 GitHub 最新 Release 读取 `apkUrl` 下发
+      （旧 Release 缺 sidecar 时回退本地分享并在日志说明原因），Android 经该地址下载；iOS 连接后查询 GitHub
+      最新 Release，版本更高时顶部出现横幅点击打开 Release 页。Mac 日志（`打开日志目录`）应依次出现本地/GitHub
+      版本检查、hello-ack 下发（或未下发原因）、`手机下载文件`/`文件发送完成`；手机日志出现 `I/Update` 收到字段、
+      版本比较、开始下载与 `I/ApkUpdater` 进度/完成记录。
+- [ ] 扫码下载窗口（T82）：「手机扫码下载 APK…」窗口显示文件名、大小与 `最后修改：yyyy-MM-dd HH:mm`，
+      换选文件后最后修改时间即时刷新。
+- [ ] 语音闪退回归（T75/T84）：真机（小米/红米）投屏页点 🎤 不再闪退回配对页——流式被拒绝后自动回退
+      引擎识别弹窗，AppLog 出现 `I/SpeechActivityProxy: 拉起引擎界面` 且进程不重启。
+- [ ] 更新检查代理与容错（T85）：给 release Agent 导出 `https_proxy`/`http_proxy` 后日志出现
+      `GitHub 请求使用代理 …`；不设置代理时日志走直连；代理不可用/断网时仅出现失败/回退直连日志，
+      配对、投屏、输入与本地 APK 更新不受影响；`NO_PROXY` 命中时直连；debug 版本（`swift run`、
+      `LAN-Mac-Controller-debug.app`、`scripts/start.sh`）日志不出现「检查 GitHub 最新 Release」。
 
 ## Android 端闪退排查
 

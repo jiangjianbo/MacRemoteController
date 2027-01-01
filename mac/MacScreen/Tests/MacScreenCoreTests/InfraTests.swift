@@ -111,6 +111,12 @@ final class LaunchConfigTests: XCTestCase {
         let config = LaunchConfig.parse(["--port", "notanumber"])
         XCTAssertNil(config.portOverride)
     }
+
+    func testDefaultLogPathUnderUserLibraryLogs() {
+        XCTAssertEqual(
+            LaunchConfig.defaultLogPath(homeDirectory: "/Users/tester"),
+            "/Users/tester/Library/Logs/LAN-Mac-Controller/agent.log")
+    }
 }
 
 final class SettingsStoreTests: XCTestCase {

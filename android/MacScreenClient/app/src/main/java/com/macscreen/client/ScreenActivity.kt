@@ -947,9 +947,28 @@ class ScreenActivity : BaseActivity() {
 
     /** hello-ack 携带可更新版本 → 与本机比较，显示顶部高亮横幅并弹一次确认框。 */
     private fun onApkInfo(ack: ServerResponse.HelloAck) {
-        val code = ack.apkCode ?: return
-        if (code <= ApkUpdater.installedVersionCode(this)) return
-        if (ApkUpdateUrl.resolve(ack.apkUrl, ack.apkPort, app.settings.host) == null) return
+        val installedCode = ApkUpdater.installedVersionCode(this)
+        val code = ack.apkCode
+        // T83：更新链路可观测——每次握手都记录下发内容与判定结果（随 AppLog 上报落盘 Mac）
+        AppLog.i("Update", "收到更新信息：apkVersion=${ack.apkVersion ?: "-"} " +
+            "apkCode=${code ?: "-"} apkPort=${ack.apkPort ?: "-"} apkUrl=${ack.apkUrl ?: "-"} " +
+            "（已安装 code=$installedCode name=${ApkUpdater.installedVersionName(this)}）")
+        if (code == null) {
+            AppLog.i("Update", "Mac 未下发 APK 版本信息，跳过更新检查")
+            return
+        }
+        if (code <= installedCode) {
+            AppLog.i("Update", "无需更新：下发 code=$code <= 已安装 code=$installedCode")
+            return
+        }
+        val resolvedUrl = ApkUpdateUrl.resolve(ack.apkUrl, ack.apkPort, app.settings.host)
+        if (resolvedUrl == null) {
+            AppLog.w("Update", "更新下载地址不可用（apkUrl=${ack.apkUrl ?: "-"} " +
+                "apkPort=${ack.apkPort ?: "-"} host=${app.settings.host}）")
+            return
+        }
+        AppLog.i("Update", "发现新版本 ${ack.apkVersion ?: "-"}（code=$code > $installedCode），" +
+            "下载地址=$resolvedUrl")
         apkUpdate = ack
         updateBanner.text = getString(R.string.update_available, ack.apkVersion ?: "")
         updateBanner.visibility = View.VISIBLE
@@ -979,6 +998,7 @@ class ScreenActivity : BaseActivity() {
         updateDownloading = true
         updateBanner.isEnabled = false
         updateBanner.text = getString(R.string.update_downloading)
+        AppLog.i("Update", "开始下载更新：version=${ack.apkVersion ?: "-"} url=$url")
         ApkUpdater.download(this, url, object : ApkUpdater.Callbacks {
             override fun onProgress(percent: Int) {
                 updateBanner.text = getString(R.string.update_downloading_pct, percent)
@@ -988,6 +1008,7 @@ class ScreenActivity : BaseActivity() {
                 updateBanner.isEnabled = true
                 updateBanner.text = getString(R.string.update_install_ready)
                 pendingInstallUri = uri
+                AppLog.i("Update", "新版本 APK 下载完成：uri=$uri，准备安装")
                 toastMsg(getString(R.string.update_download_done))
                 tryInstall()
             }
@@ -995,6 +1016,7 @@ class ScreenActivity : BaseActivity() {
                 updateDownloading = false
                 updateBanner.isEnabled = true
                 updateBanner.text = getString(R.string.update_available, ack.apkVersion ?: "")
+                AppLog.e("Update", "新版本 APK 下载失败：$message")
                 toastMsg(getString(R.string.update_download_failed_fmt, message))
             }
         })

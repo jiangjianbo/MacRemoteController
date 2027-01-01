@@ -437,10 +437,19 @@ zh-CN）、云端转写用 `SpeechLanguage.iso`、本地大模型 prompt 本地�
   必须为 AppCompat 系（`Theme.AppCompat.*` / `Theme.Material3.*`）；平台主题
   （`@android:style/Theme.*`）一律不可用。**
 - 跳板仍须透明无 UI：新增 `ProxyTranslucentCompat`（`Theme.AppCompat.DayNight.NoActionBar`
-  + windowIsTranslucent + 透明背景 + 无 dim/无动画/无内容覆盖），`SpeechActivityProxy.onCreate`
-  在 `super.onCreate` **之前** `setTheme` 换上；清单维持原状。
+  + windowIsTranslucent + 透明背景 + 无 dim/无动画/无内容覆盖）；T84 起清单直接绑定
+  `android:theme="@style/ProxyTranslucentCompat"`，`SpeechActivityProxy.onCreate`
+  在 `super.onCreate` **之前** `setTheme` 保留为双保险。
 - 机制：AppCompat 的主题校验读取**校验时刻**（onPostCreate）activity 的当前主题，
-  setTheme 在 super.onCreate 前执行即生效；透明窗口属性同样在其后的 PhoneWindow
-  generateLayout 读取——视觉与原平台透明主题等价。
+  setTheme 在 super.onCreate 前执行即生效；清单直接绑定则从窗口创建起就是 AppCompat 系。
+  透明窗口属性同样在其后的 PhoneWindow generateLayout 读取——视觉与原平台透明主题等价。
 - 平台行为无纯逻辑可抽，无 JVM 单测（同 T70 的处理）；回归靠真机：点语音应弹引擎识别
   界面而非闪退。
+
+### 16.4 T84 补强：清单直接绑定 + 同步构建产物
+- T75 只改了代码 `setTheme`，但 `dist/LAN-Mac-Controller-debug.apk` 停留在 T75 之前构建
+  （APK 清单仍是平台透明主题、无 `ProxyTranslucentCompat` 资源）：装机版点语音 → 流式识别被
+  MiBrain 拒绝（insufficient-permissions）→ 自动回退界面式 → 拉起 `SpeechActivityProxy` 时
+  仍抛 AppCompat 主题校验异常，进程崩溃退回配对页（用户复测即此现象）。
+- T84：清单主题直接绑定 `ProxyTranslucentCompat`（编译期资源校验），并 bump `versionCode 25` /
+  `versionName 1.22-t84` 重建 `dist` APK 与 sidecar；此后发布流程都必须带最新 APK 产物。

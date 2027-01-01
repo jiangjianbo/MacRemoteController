@@ -226,6 +226,25 @@ final class FileShareTests: XCTestCase {
         XCTAssertNil(FileShareServer.parseApkVersionInfo(Data()))
     }
 
+    // MARK: T82 共享文件最后修改时间
+
+    func testModificationTextFormatsLocalTimestamp() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fs-mtime-\(UUID().uuidString).bin")
+        try Data([0x50]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let date = Date(timeIntervalSince1970: 0)   // 1970-01-01 00:00:00 UTC
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path)
+        XCTAssertEqual(
+            FileShareServer.modificationText(for: url, timeZone: TimeZone(secondsFromGMT: 0)!),
+            "1970-01-01 00:00")
+    }
+
+    func testModificationTextReturnsUnknownWhenMissing() {
+        let missing = URL(fileURLWithPath: "/tmp/fs-definitely-missing-\(UUID().uuidString)")
+        XCTAssertEqual(FileShareServer.modificationText(for: missing), "未知")
+    }
+
     func testSidecarURLSitsNextToApk() {
         let apk = URL(fileURLWithPath: "/tmp/dist/abc.apk")
         XCTAssertEqual(FileShareServer.sidecarURL(forApk: apk).path, "/tmp/dist/apk-version.json")

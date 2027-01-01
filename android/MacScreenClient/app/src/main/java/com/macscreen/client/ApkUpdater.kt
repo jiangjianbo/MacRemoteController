@@ -31,6 +31,7 @@ import java.net.URL
  */
 object ApkUpdater {
 
+    private const val TAG = "ApkUpdater"
     const val APK_MIME = "application/vnd.android.package-archive"
     const val DISPLAY_NAME = "LAN-Mac-Controller-update.apk"
 
@@ -65,6 +66,7 @@ object ApkUpdater {
         val appContext = context.applicationContext
         Thread {
             try {
+                AppLog.i(TAG, "开始下载：$url")
                 val conn = URL(url).openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000
                 conn.readTimeout = 30_000
@@ -78,6 +80,7 @@ object ApkUpdater {
                         conn.inputStream.use { input ->
                             val buf = ByteArray(64 * 1024)
                             var done = 0L
+                            var lastLogged = -25
                             while (true) {
                                 val n = input.read(buf)
                                 if (n < 0) break
@@ -85,16 +88,22 @@ object ApkUpdater {
                                 done += n
                                 if (total > 0) {
                                     val percent = (done * 100 / total).toInt().coerceIn(0, 100)
+                                    if (percent - lastLogged >= 25 || percent == 100) {
+                                        lastLogged = percent
+                                        AppLog.i(TAG, "下载进度 $percent%（$done/$total 字节）")
+                                    }
                                     main { callbacks.onProgress(percent) }
                                 }
                             }
                         }
                     }
+                    AppLog.i(TAG, "下载完成，准备交给安装器")
                     main { callbacks.onDone(sink.uri()) }
                 } finally {
                     conn.disconnect()
                 }
             } catch (e: Exception) {
+                AppLog.e(TAG, "下载失败：${e.message ?: e.javaClass.simpleName}", e)
                 main { callbacks.onError(e.message ?: e.javaClass.simpleName) }
             }
         }.start()
@@ -136,6 +145,7 @@ object ApkUpdater {
     fun install(context: Context, uri: Uri): Boolean {
         val appContext = context.applicationContext
         if (!appContext.packageManager.canRequestPackageInstalls()) {
+            AppLog.w(TAG, "缺少「安装未知应用」授权，跳系统设置页")
             val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${appContext.packageName}"))
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -147,6 +157,7 @@ object ApkUpdater {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         appContext.startActivity(intent)
+        AppLog.i(TAG, "已拉起系统安装器：uri=$uri")
         return true
     }
 }

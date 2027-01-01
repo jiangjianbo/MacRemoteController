@@ -515,3 +515,21 @@ zh-CN）、云端转写用 `SpeechLanguage.iso`、本地大模型 prompt 本地�
 - 结论：本设备两类引擎的「>5 秒内置识别」均无应用层解（MiBrain 拒喂音+配置硬限、
   Google 无 zh-CN 离线包+云端被墙）；长语音走云端/本地大模型模式（180 秒，引擎无关）。
   有代理网络的设备装上 zh-CN Soda 包后，流式+离线优先即为可用的连续听写路径。
+
+### 18.6 代理环境联测（2027-01-02，用户排除 dshbox 干扰后）
+- 手机全局代理生效后（`www.google.com`/`play.googleapis.com` 等此前被墙域 204），
+  **Google 云端流式识别首次真机打通**：builtin 模式显式指定 Google 引擎 + 流式喂音
+  （WAV 钩子 3.4 秒短语音）→ `NetworkSpeechRecognizer`（S3 gRPC，经 VPN tun 网关
+  172.19.0.1 建立 :443 连接）→ 返回文本「你好麦克风测试123」并自动插入输入框。T88
+  的 `EXTRA_PREFER_OFFLINE` 与引擎锁定链路无回归；
+- **实测两个代理侧缺陷**（Google 闭源栈，应用层不可修）：①「停止说话→写端关闭」后
+  固定约 60 秒才收尾（EOF 信号未被即时转发到服务端，撞服务端非活动超时才出结果）；
+  ②长语音（12.6 秒）在 ~68s 处直接报错（一次 `network`、一次 S3 gRPC `-83105`/code 5），
+  流 teardown 时出现 `Received RST for invalid stream`——当前代理节点对 gRPC 双向长流
+  的帧转发/关闭信号处理有缺陷，换节点可望改善；
+- 离线路径与代理无关的终审：MDD 服务器清单依旧不含本设备 zh-CN 识别包
+  （`Returning no LP, as MDD does not support locale: zh-CN`），语言包界面 zh-CN 仍只有
+  TTS 合成语音（9.5MB）；cmn-Hans-CN3056 出现在 flag 候选配置中但 filegroup 过滤为空；
+- 联测同时复核：MiBrain 默认链路（builtin + 空引擎）全程不受代理/Google 实验影响；
+  「我的电脑」列表显示序/存储序/点击序一致（早期「点 9899 拨 9700」为 ScrollView
+  滚动偏移下的旧坐标命中，测量假象，非代码缺陷）。

@@ -39,8 +39,8 @@ UTF-8、单层 JSON 对象；请求带 `op`，响应原样回带 `op`；请求�
 | `set-capture` | `{enabled?, fps?, quality?, maxWidth?}` | 调整捕获参数/开关 |
 | `list-windows` | — | 请求 `windows` |
 | `activate-window` | `{windowId}` | 激活（聚焦）指定窗口 |
-| `mouse` | `{action: click\|double\|right\|down\|move\|drag\|up, x, y}` | x,y 为 **0~1 归一化坐标**（相对 Mac 屏幕全幅） |
-| `scroll` | `{dx, dy}` | 像素增量；**dy>0=向下滚（内容上移）、dx>0=向右滚**；客户端按画面 fit 逆变换实现「内容跟手」，Mac 端以 wheel 像素单位注入（T45） |
+| `mouse` | `{action: click\|double\|right\|down\|move\|drag\|up, x, y, no-ack?}` | x,y 为 **0~1 归一化坐标**（相对 Mac 屏幕全幅）；`no-ack=true` 时成功注入不回 `ok`（用于连续拖动降回执流量），参数错误/注入失败仍回 `error`（带原 `id`）；缺省/false 保持原 `ok` 回执（T87） |
+| `scroll` | `{dx, dy, no-ack?}` | 像素增量；**dy>0=向下滚（内容上移）、dx>0=向右滚**；客户端按画面 fit 逆变换实现「内容跟手」，Mac 端以 wheel 像素单位注入（T45）；`no-ack` 语义同 `mouse`（T87） |
 | `type-text` | `{text, submit?}` | 向 Mac 焦点文本框注入文字；`submit=true` 追加 Return |
 | `press-key` | `{key, modifiers?}` | 单键 + 可选修饰键 |
 | `upload-log` | `{text}` | 手机调试日志批量上报（T55），规则见 [session-lifecycle.md](session-lifecycle.md) |
@@ -81,6 +81,7 @@ macscreen://connect?host=<ip>&port=<port>&token=<32hex>&name=<名称>&k=<64hex �
 ## 5. 版本兼容与 APK 分发字段
 
 - 协议 v1 内演进采用**可选字段**：新增字段一律可缺省，老客户端忽略未知字段（hello-ack 的 deviceToken/macModel/apk* 即按此演进）。
+- 高频连续手势（T87）：客户端可在发送侧**合并尚未发出的连续 `drag`/`move` 与相邻 `scroll` 增量**（`scroll` 上下文只合并相邻增量，`drag` 只保留最新坐标），合并不得跨 `down`/`up`/`click`/`double`/`right` 等离散边界改变先后顺序；协议消息格式不变，Mac 仍逐条注入。连续 `drag`/`scroll` 可带 `no-ack:true`，离散点击等保留 `ok` 回执。
 - **APK 版本 sidecar**：`build.sh` 构建 APK 时用 aapt 提取 versionName/versionCode 写入 `dist/apk-version.json`；Release 附件同时发布 APK 与 `apk-version.json`。
 - **更新源（T80）**：
   - **debug Mac**：从自身可执行文件同目录/向上查找构建产物 APK 与 sidecar，hello-ack 附带 `apkVersion/apkCode/apkPort`，手机经本地文件分享服务下载（T46）。

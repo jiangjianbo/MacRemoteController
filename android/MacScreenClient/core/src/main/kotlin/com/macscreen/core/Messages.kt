@@ -174,12 +174,23 @@ object Requests {
     fun activateWindow(windowId: Long): ByteArray =
         JSONObject().put("op", "activate-window").put("windowId", windowId).toString().toByteArray()
 
-    fun mouse(action: String, nx: Double, ny: Double): ByteArray =
-        JSONObject().put("op", "mouse").put("action", action)
-            .put("x", nx).put("y", ny).toString().toByteArray()
+    /**
+     * 鼠标指令。T87：`noAck=true` 时携带 `no-ack:true`，Mac 成功注入不回 ok（连续拖动省回执），
+     * 失败仍回 error；缺省 false 不写字段，保持与老 Mac 端兼容。
+     */
+    fun mouse(action: String, nx: Double, ny: Double, noAck: Boolean = false): ByteArray {
+        val o = JSONObject().put("op", "mouse").put("action", action)
+            .put("x", nx).put("y", ny)
+        if (noAck) o.put("no-ack", true)
+        return o.toString().toByteArray()
+    }
 
-    fun scroll(dx: Double, dy: Double): ByteArray =
-        JSONObject().put("op", "scroll").put("dx", dx).put("dy", dy).toString().toByteArray()
+    /** 滚轮增量指令；`noAck` 语义同 [mouse]。 */
+    fun scroll(dx: Double, dy: Double, noAck: Boolean = false): ByteArray {
+        val o = JSONObject().put("op", "scroll").put("dx", dx).put("dy", dy)
+        if (noAck) o.put("no-ack", true)
+        return o.toString().toByteArray()
+    }
 
     fun typeText(text: String, submit: Boolean = false): ByteArray =
         JSONObject().put("op", "type-text").put("text", text).put("submit", submit).toString().toByteArray()

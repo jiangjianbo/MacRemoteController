@@ -157,4 +157,38 @@ class CursorLogFileTest {
         assertEquals(55, total, "分批不丢字节")
         assertTrue(batches >= 4, "单批上限应导致多批")
     }
+
+    /** T87 复用追加句柄：轮转后继续 append 写入新文件，旧文件保留 .old；不丢行。 */
+    @Test
+    fun appendAfterRotationWritesNewFileWithReusedHandle() {
+        val log = CursorLogFile(file, store, softMaxBytes = 10, hardMaxBytes = 100)
+        log.append("old-line-abcdef")   // 16B > softMax
+        while (log.takePending() != null) { /* 追平游标 */ }
+        val reborn = CursorLogFile(file, store, softMaxBytes = 10, hardMaxBytes = 100)
+        reborn.init()   // 追平且超软上限 → 轮转
+        assertFalse(file.exists())
+        assertTrue(File(dir, "app.log.old").exists())
+        reborn.append("new-1")
+        reborn.append("new-2")
+        assertTrue(file.exists(), "轮转后复用写入路径应重建 app.log")
+        val content = file.readText()
+        assertTrue(content.contains("new-1") && content.contains("new-2"))
+        assertFalse(content.contains("old-line"), "旧内容只在 .old")
+        val batch = reborn.takePending()
+        assertNotNull(batch)
+        assertTrue(batch.indexOf("new-1") < batch.indexOf("new-2"), "顺序保持")
+        assertNull(reborn.takePending())
+        reborn.close()
+    }
+
+    /** T87 连续多行复用同一句柄：大量追加后一次性补报，内容完整无截断。 */
+    @Test
+    fun manyAppendsThroughReusedHandleStayIntact() {
+        val log = CursorLogFile(file, store)
+        val expected = (1..200).joinToString("\n") { "line-$it" }
+        repeat(200) { log.append("line-${it + 1}") }
+        val batch = log.takePending()
+        assertEquals(expected + "\n", batch)
+        log.close()
+    }
 }

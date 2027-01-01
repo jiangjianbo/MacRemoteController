@@ -70,4 +70,32 @@ class H264AuTest {
         assertFalse(H264Au.isIDR(interAu))
         assertFalse(H264Au.hasSps(interAu))
     }
+
+    @Test
+    fun trailingZeroBytesDoNotCrashOrProduceNal() {
+        // T86 修复：尾部恰为 00 00 00 时起始码探测不得越界
+        val trailing = byteArrayOf(0, 0, 0)
+        assertTrue(H264Au.scan(trailing).isEmpty())
+        assertFalse(H264Au.isIDR(trailing))
+        assertFalse(H264Au.hasSps(trailing))
+        assertNull(H264Au.findNal(trailing, H264Au.NAL_SPS))
+
+        val validThenZeros = au(byteArrayOf(0x65, 0x11.toByte())) + byteArrayOf(0, 0, 0)
+        assertTrue(H264Au.isIDR(validThenZeros))
+        assertEquals(1, H264Au.scan(validThenZeros).size)
+    }
+
+    @Test
+    fun scanSkipsEmptyNalAndToleratesExtraZeroBeforeStartCode() {
+        val sps = byteArrayOf(0x67, 0x42, 0x01)
+        val pps = byteArrayOf(0x68, 0xCE.toByte())
+        // 前导零 + 4 字节起始码 + SPS + 4 字节起始码 + 空 NAL + 3 字节起始码 + PPS
+        val data = byteArrayOf(0, 0, 0, 0, 1) + sps +
+            byteArrayOf(0, 0, 0, 1, 0, 0, 1) + pps
+        val nals = H264Au.scan(data)
+        assertEquals(listOf(H264Au.NAL_SPS, H264Au.NAL_PPS), nals.map { it.type })
+        assertContentEquals(sps, nals[0].bytes)
+        assertContentEquals(pps, nals[1].bytes)
+        assertContentEquals(pps, H264Au.findNal(data, H264Au.NAL_PPS)!!)
+    }
 }

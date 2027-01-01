@@ -19,7 +19,10 @@
 └──────────────────────────┘            └────────────────────────────┘
 ```
 
-core 只做「纯映射与编码」，全部 JVM 单测（111）；app 负责系统 API 与页面接线。
+core 只做「纯映射与编码」，全部 JVM 单测；app 负责系统 API 与页面接线。
+高吞吐路径（T86/T87）：`FrameDecoder` 采用偏移/压缩缓冲解码（不逐帧合并整块拷贝），
+`H264Au` 扫描/`isIDR`/`hasSps` 单趟无分配，`InputCoalescer` 合并待发连续拖动与滚动增量
+并批量写出。
 界面层用 **Material 3 组件体系**（androidx.appcompat + com.google.android.material，T66 起）：
 各页 MaterialToolbar 承担标题与返回导航；列表 RecyclerView、左滑删除、Snackbar、
 BottomSheet、ExposedDropdownMenu、MaterialSwitch 均取自该库；触控目标一律 ≥48dp。
@@ -44,6 +47,8 @@ BottomSheet、ExposedDropdownMenu、MaterialSwitch 均取自该库；触控目�
 | 缩放态双指接管且 Mac 鼠标按下中 | 先补发 `up` 防卡键 |
 
 - **滚动**：双指滚动 → `scrollDelta` 按画面 fit 逆变换，实现「内容跟手」（方向语义见 [protocol-frame](../../details/protocol-frame.md)）。
+- **输入合并与无应答（T87）**：触摸 MOVE 产生的连续 `drag`/`scroll` 经 `MacConnection.sendBatch` 批量写出；`InputCoalescer` 对尚未发出的相邻 `drag` 只保留最新坐标、相邻 `scroll` 合并 dx/dy，不跨 `down`/`up`/`click`/`double`/`right`/`Raw` 边界合并或重排；连续 `drag`/`move`/`scroll` 携带 `no-ack:true`（离散点击等仍等 `ok`；错误仍回 `error`）；连接写入失败仍弹 Snackbar。
+- **H.264 解码（T86）**：`H264VideoDecoder` 输入/输出队列使用非阻塞轮询（空闲短暂让出，不再持锁阻塞 10ms），`stop()` 中断并有限等待 drain 线程后释放 codec，保留异常/failed 后等 SPS 自动重建。
 - letterbox 黑边区域不响应鼠标手势。
 
 ## 4. 文本输入界面
@@ -86,7 +91,7 @@ BottomSheet、ExposedDropdownMenu、MaterialSwitch 均取自该库；触控目�
 ## 7. 辅助链路
 
 - **APK 更新**（`ApkUpdater`）：hello-ack 的 apk* 字段比较 versionCode → 画面右上角更新胶囊 → 经 Mac 文件分享下载安装。
-- **调试日志上报**（`AppLog`）：连接期间每 10s 批量 `upload-log`（开关在设置页；规则见 [session-lifecycle](../../details/session-lifecycle.md) §5）。
+- **调试日志上报**（`AppLog`）：连接期间每 10s 批量 `upload-log`（开关在设置页；规则见 [session-lifecycle](../../details/session-lifecycle.md) §5）。文件写入复用追加句柄，日志行格式化在锁内完成，崩溃补报语义不变。
 - **崩溃取证**：全局崩溃捕获把堆栈写 `Android/data/com.macscreen.client/files/crash.log`（内外目录各一份），无需 adb。
 - **设备画像**：`DeviceProfileProbe`（厂商/品牌/机型/Android 版本 + SystemProperties 反射读 ROM 属性）→ `RomProfile` → 适配器选择（详见 details）。
 

@@ -55,16 +55,16 @@ public final class CommandRouter {
 
         case "subscribe":
             let want = req.video ?? true
-            session.wantsVideo = want
             // 退后台不退订：active=false 让 Mac 降到 idleFps 保活，回前台免重连；
             // viewportW 上报手机视口宽度，Mac 按 min(设置 maxWidth, 视口) 缩放（T42）。
-            if let active = req.active { session.isViewerActive = active }
-            if let w = req.viewportW, w > 0 { session.viewportWidth = w }
+            // T87：参数一次原子应用（退订复位 active/viewport），只触发一次观看者统计通知。
+            var active = req.active
+            var viewport = req.viewportW.flatMap { $0 > 0 ? $0 : nil }
             if !want {
-                // 退订时复位观看状态，避免残留影响下次订阅
-                session.isViewerActive = true
-                session.viewportWidth = nil
+                active = true
+                viewport = nil
             }
+            session.applySubscription(wantsVideo: want, isViewerActive: active, viewportWidth: viewport)
             Log.i("\(session.deviceName) 视频订阅：\(want) active=\(session.isViewerActive) viewport=\(session.viewportWidth.map(String.init) ?? "-")")
             var events: [ServerEvent] = [ServerEvent.screenInfo(capture.currentInfo(), id: req.id)]
             if want {
@@ -100,11 +100,13 @@ public final class CommandRouter {
             }
             let point = screenPoint(nx: nx, ny: ny)
             let ok = injector.mouse(action: action, x: point.x, y: point.y)
-            return ok
-                ? [.ok(action: "mouse", echo: echoInputs
+            guard ok else {
+                return [.error(code: "inject-failed", message: "鼠标注入失败", id: req.id)]
+            }
+            if req.noAck == true { return [] }
+            return [.ok(action: "mouse", echo: echoInputs
                        ? ["raw": actionName, "nx": nx, "ny": ny,
                           "x": point.x, "y": point.y] : ["x": point.x, "y": point.y], id: req.id)]
-                : [.error(code: "inject-failed", message: "鼠标注入失败", id: req.id)]
 
         case "scroll":
             let dx = req.dx ?? 0
@@ -115,9 +117,11 @@ public final class CommandRouter {
                 px = p.x; py = p.y
             }
             let ok = injector.scroll(dx: dx, dy: dy, x: px, y: py)
-            return ok
-                ? [.ok(action: "scroll", echo: echoInputs ? ["dx": dx, "dy": dy] : [:], id: req.id)]
-                : [.error(code: "inject-failed", message: "滚动注入失败", id: req.id)]
+            guard ok else {
+                return [.error(code: "inject-failed", message: "滚动注入失败", id: req.id)]
+            }
+            if req.noAck == true { return [] }
+            return [.ok(action: "scroll", echo: echoInputs ? ["dx": dx, "dy": dy] : [:], id: req.id)]
 
         case "type-text":
             guard let text = req.text else {

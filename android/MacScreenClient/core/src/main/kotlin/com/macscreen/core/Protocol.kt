@@ -67,44 +67,79 @@ data class FrameHeader(val kind: ProtocolFrame.Kind, val length: Int) {
     }
 }
 
-/** 增量解码器：容忍分片、粘包、坏数据（逐字节滑动重同步）。 */
+/**
+ * 增量解码器：容忍分片、粘包、坏数据（逐字节滑动重同步）。
+ * T86：内部维护可复用字节缓冲 + 读偏移 [start]/写偏移 [end]，解析不移动未消费区，
+ * 坏数据只前移 [start]（不再 copyOfRange 整个缓冲），每次 feed 最多在收尾压缩一次剩余字节；
+ * 完整帧输入零整块拷贝（payload 本身仍需新建结果数组）。
+ */
 class FrameDecoder {
     private var buffer = ByteArray(0)
+    private var start = 0
+    private var end = 0
     /** 因无法同步而丢弃的字节数。 */
     var droppedBytes = 0
         private set
 
-    val bufferedBytes: Int get() = buffer.size
+    val bufferedBytes: Int get() = end - start
 
     fun feed(data: ByteArray, offset: Int = 0, length: Int = data.size - offset): List<ProtocolFrame> {
-        val merged = ByteArray(buffer.size + length)
-        buffer.copyInto(merged)
-        data.copyInto(merged, buffer.size, offset, offset + length)
-        buffer = merged
+        if (length > 0) {
+            val remaining = end - start
+            // 尾部容量不足时：先把已消费前缀清掉（常见于上批留半帧后的新块），仍不足再扩容
+            if (buffer.size - end < length) {
+                if (start > 0) {
+                    System.arraycopy(buffer, start, buffer, 0, remaining)
+                    start = 0
+                    end = remaining
+                }
+                if (buffer.size - end < length) {
+                    val required = end + length
+                    val grown = maxOf(required, maxOf(1024, buffer.size * 2))
+                    val next = ByteArray(grown)
+                    if (remaining > 0) System.arraycopy(buffer, start, next, 0, remaining)
+                    buffer = next
+                    start = 0
+                    end = remaining
+                }
+            }
+            System.arraycopy(data, offset, buffer, end, length)
+            end += length
+        }
 
         val frames = mutableListOf<ProtocolFrame>()
-        while (buffer.size >= ProtocolFrame.HEADER_SIZE) {
-            val header = FrameHeader.parse(buffer, 0, buffer.size)
+        while (end - start >= ProtocolFrame.HEADER_SIZE) {
+            val header = FrameHeader.parse(buffer, start, end - start)
             if (header == null) {
-                buffer = buffer.copyOfRange(1, buffer.size)
+                start++
                 droppedBytes++
                 continue
             }
             if (header.length > ProtocolFrame.MAX_PAYLOAD) {
-                buffer = buffer.copyOfRange(1, buffer.size)
+                start++
                 droppedBytes++
                 continue
             }
             val total = ProtocolFrame.HEADER_SIZE + header.length
-            if (buffer.size < total) break
-            val payload = buffer.copyOfRange(ProtocolFrame.HEADER_SIZE, total)
-            buffer = buffer.copyOfRange(total, buffer.size)
+            if (end - start < total) break
+            val payload = buffer.copyOfRange(start + ProtocolFrame.HEADER_SIZE, start + total)
             frames.add(ProtocolFrame(header.kind, payload))
+            start += total
         }
+
+        if (start == end) {
+            // 缓冲区完全消费：重置偏移，保留底层数组容量供后续复用
+            start = 0
+            end = 0
+        }
+        // 仍有未消费的半帧时保留 start 偏移，不逐次 feed 压缩搬运；
+        // 只有下次追加容量不足时才在 feed 入口压缩一次。
         return frames
     }
 
     fun reset() {
         buffer = ByteArray(0)
+        start = 0
+        end = 0
     }
 }

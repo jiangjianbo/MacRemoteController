@@ -103,6 +103,24 @@ class MessagesTest {
     }
 
     @Test
+    fun mouseAndScrollCarryOptionalNoAck() {
+        // T87：缺省不写 no-ack（与老 Mac 端完全兼容），显式 true 才携带
+        val plainMouse = JSONObject(String(Requests.mouse("click", 0.5, 0.25)))
+        assertFalse(plainMouse.has("no-ack"))
+        val drag = JSONObject(String(Requests.mouse("drag", 0.4, 0.6, noAck = true)))
+        assertEquals("drag", drag.getString("action"))
+        assertTrue(drag.getBoolean("no-ack"))
+        assertEquals(0.4, drag.getDouble("x"), 1e-9)
+
+        val plainScroll = JSONObject(String(Requests.scroll(2.0, -3.0)))
+        assertFalse(plainScroll.has("no-ack"))
+        assertEquals(2.0, plainScroll.getDouble("dx"), 1e-9)
+        assertEquals(-3.0, plainScroll.getDouble("dy"), 1e-9)
+        val silentScroll = JSONObject(String(Requests.scroll(2.0, -3.0, noAck = true)))
+        assertTrue(silentScroll.getBoolean("no-ack"))
+    }
+
+    @Test
     fun subscribeCarriesActiveAndViewport() {
         // 退后台保活（T42）：active=false 不退订；视口宽度按 min(设置, 视口) 缩放用
         val bg = JSONObject(String(Requests.subscribe(true, active = false, viewportW = 720)))

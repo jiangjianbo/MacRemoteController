@@ -250,6 +250,21 @@ class MacConnection(private val transport: Transport) {
         synchronized(writeLock) { transport.write(frame) }
     }
 
+    /**
+     * 批量发送多条 JSON 请求（T87）：按顺序编码为多个帧后一次写出，减少系统调用与锁竞争。
+     * 与 [send] 共用写锁，不与其他线程的写入交错。
+     */
+    fun sendBatch(requests: List<ByteArray>) {
+        if (requests.isEmpty()) return
+        if (!connected) throw MacConnectException(ConnectError.NOT_CONNECTED, "未连接")
+        val out = java.io.ByteArrayOutputStream()
+        for (req in requests) {
+            val frame = ProtocolFrame.json(req).encoded()
+            out.write(frame, 0, frame.size)
+        }
+        synchronized(writeLock) { transport.write(out.toByteArray()) }
+    }
+
     fun close() {
         connected = false
         transport.close()

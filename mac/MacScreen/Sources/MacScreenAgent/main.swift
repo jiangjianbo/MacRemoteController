@@ -456,6 +456,7 @@ if config.daemon {
             // 看门狗：stop() 万一卡住也保证退出
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) { exit(0) }
             runtime.stop()
+            Log.shared.flush()
             exit(0)
         }
         source.resume()

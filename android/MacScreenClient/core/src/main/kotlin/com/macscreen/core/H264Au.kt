@@ -21,47 +21,77 @@ object H264Au {
      */
     fun scan(accessUnit: ByteArray): List<Nal> {
         val out = mutableListOf<Nal>()
-        var i = 0
-        while (i + 3 <= accessUnit.size) {
-            // 起始码：4 字节 00 00 00 01 或 3 字节 00 00 01
-            val scLen = when {
-                accessUnit[i] == 0.toByte() && accessUnit[i + 1] == 0.toByte() &&
-                    accessUnit[i + 2] == 0.toByte() && accessUnit[i + 3] == 1.toByte() -> 4
-                accessUnit[i] == 0.toByte() && accessUnit[i + 1] == 0.toByte() &&
-                    accessUnit[i + 2] == 1.toByte() -> 3
-                else -> 0
-            }
-            if (scLen == 0) { i++; continue }
-            val nalStart = i + scLen
-            // 找下一个起始码（含 3/4 字节形式，回退处理 4 字节形式的前导 0x00）
-            var next = accessUnit.size
-            var j = nalStart
-            while (j + 2 < accessUnit.size) {
-                if (accessUnit[j] == 0.toByte() && accessUnit[j + 1] == 0.toByte() &&
-                    accessUnit[j + 2] == 1.toByte()) {
-                    next = if (j > nalStart && accessUnit[j - 1] == 0.toByte()) j - 1 else j
-                    break
-                }
-                j++
-            }
-            if (next > nalStart) {
-                out.add(Nal(accessUnit[nalStart].toInt() and 0x1F,
-                            accessUnit.copyOfRange(nalStart, next)))
-            }
-            i = next
-        }
+        walkNals(accessUnit) { type, data, from, to -> out.add(Nal(type, data.copyOfRange(from, to))) }
         return out
     }
 
     /** 取访问单元中首个指定类型的 NAL（如 SPS/PPS，MediaCodec csd 用）。 */
-    fun findNal(accessUnit: ByteArray, nalType: Int): ByteArray? =
-        scan(accessUnit).firstOrNull { it.type == nalType }?.bytes
+    fun findNal(accessUnit: ByteArray, nalType: Int): ByteArray? {
+        var found: ByteArray? = null
+        walkNals(accessUnit) { type, data, from, to ->
+            if (found == null && type == nalType) found = data.copyOfRange(from, to)
+            found == null
+        }
+        return found
+    }
 
     /** 访问单元是否为 IDR（关键帧）：含 NAL 5 或携带参数集的首帧。 */
-    fun isIDR(accessUnit: ByteArray): Boolean =
-        scan(accessUnit).any { it.type == NAL_IDR }
+    fun isIDR(accessUnit: ByteArray): Boolean = hasNalType(accessUnit, NAL_IDR)
 
     /** 访问单元是否内嵌 SPS（Mac 端仅首个访问单元与每个 IDR 前会带）。 */
-    fun hasSps(accessUnit: ByteArray): Boolean =
-        scan(accessUnit).any { it.type == NAL_SPS }
+    fun hasSps(accessUnit: ByteArray): Boolean = hasNalType(accessUnit, NAL_SPS)
+
+    /** 单趟无分配探测指定类型的 NAL（找到即提前退出）。 */
+    private fun hasNalType(accessUnit: ByteArray, nalType: Int): Boolean {
+        var found = false
+        walkNals(accessUnit) { type, _, _, _ ->
+            if (type == nalType) found = true
+            !found
+        }
+        return found
+    }
+
+    /**
+     * 单趟遍历 NAL（不复制载荷）：回调返回 false 时提前终止。
+     * [from] 为 NAL 起始下标（起始码后），[to] 为下一个起始码位置（不含）。
+     */
+    private inline fun walkNals(accessUnit: ByteArray, visit: (type: Int, data: ByteArray, from: Int, to: Int) -> Boolean) {
+        val n = accessUnit.size
+        var i = 0
+        while (i + 3 <= n) {
+            val scLen = startCodeLength(accessUnit, i)
+            if (scLen == 0) { i++; continue }
+            val nalStart = i + scLen
+            val next = nextStartCode(accessUnit, nalStart)
+            if (next > nalStart) {
+                val type = accessUnit[nalStart].toInt() and 0x1F
+                if (!visit(type, accessUnit, nalStart, next)) return
+            }
+            if (next <= i) return
+            i = next
+        }
+    }
+
+    /** 起始码长度：4 字节 00 00 00 01 或 3 字节 00 00 01；0 表示不在起始码。 */
+    private fun startCodeLength(data: ByteArray, i: Int): Int {
+        val n = data.size
+        if (i + 3 < n && data[i] == 0.toByte() && data[i + 1] == 0.toByte() &&
+            data[i + 2] == 0.toByte() && data[i + 3] == 1.toByte()) return 4
+        if (i + 2 < n && data[i] == 0.toByte() && data[i + 1] == 0.toByte() &&
+            data[i + 2] == 1.toByte()) return 3
+        return 0
+    }
+
+    /** 找 [from] 起的下一个起始码；4 字节形式的前导 0x00 归入起始码（回退一位）。 */
+    private fun nextStartCode(data: ByteArray, from: Int): Int {
+        val n = data.size
+        var j = from
+        while (j + 2 < n) {
+            if (data[j] == 0.toByte() && data[j + 1] == 0.toByte() && data[j + 2] == 1.toByte()) {
+                return if (j > from && data[j - 1] == 0.toByte()) j - 1 else j
+            }
+            j++
+        }
+        return n
+    }
 }

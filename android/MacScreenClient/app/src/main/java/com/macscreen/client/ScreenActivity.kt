@@ -36,6 +36,8 @@ import com.google.android.material.snackbar.Snackbar
 import com.macscreen.core.ApkUpdateUrl
 import com.macscreen.core.CloseReason
 import com.macscreen.core.GestureClassifier
+import com.macscreen.core.InputCoalescer
+import com.macscreen.core.InputOp
 import com.macscreen.core.MacConnection
 import com.macscreen.core.MacConnectionListener
 import com.macscreen.core.MouseMapper
@@ -45,6 +47,7 @@ import com.macscreen.core.ScreenInfo
 import com.macscreen.core.ServerResponse
 import com.macscreen.core.SocketTransport
 import com.macscreen.core.TwoFingerTracker
+import com.macscreen.core.encode
 import com.macscreen.core.voice.CloudTranscriber
 import com.macscreen.core.voice.LocalLlmTranscriber
 import com.macscreen.core.voice.LocalLlmTranscriberConfig
@@ -132,6 +135,11 @@ class ScreenActivity : BaseActivity() {
     // Android 禁止主线程做网络写（NetworkOnMainThreadException 直接杀进程）：
     // 手势/文本/语音等控制指令统一派发到这个后台单线程，单线程同时保证帧序
     private val sendExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // T87：尚未写出的连续 drag/move/scroll 先合并（只保留最新拖动坐标/合并滚动增量，
+    // 不跨离散事件边界），到发送线程后经 MacConnection.sendBatch 一次写出。
+    private val inputCoalescer = InputCoalescer()
+    private val inputScheduleLock = Any()
+    private var inputFlushScheduled = false
 
     // 保活：定时 ping 既是 Mac 端空闲看门狗的活跃信号，也保持 Wi-Fi NAT 映射不老化
     private val pingTask = object : Runnable {
@@ -846,7 +854,7 @@ class ScreenActivity : BaseActivity() {
                             val (mdx, mdy) = twoTracker.midDelta()
                             val (dx, dy) = MouseMapper.scrollDelta(width(), height(), imgW, imgH,
                                 mdx.toDouble(), mdy.toDouble())
-                            send(Requests.scroll(dx, dy))
+                            enqueueInput(InputOp.Scroll(dx, dy, noAck = true))
                         }
                         TwoFingerTracker.Mode.UNDECIDED -> {}
                     }
@@ -940,7 +948,9 @@ class ScreenActivity : BaseActivity() {
             MouseMapper.normalized(width(), height(), imgW, imgH, x, y, coerce)
         }
         val (nx, ny) = mapped ?: return
-        send(Requests.mouse(action, nx, ny))
+        // 连续拖动/移动无回执（省回执流量），离散 down/up/click/double/right 保留 ok 回执
+        val continuous = action == "drag" || action == "move"
+        enqueueInput(InputOp.Mouse(action, nx, ny, noAck = continuous))
     }
 
     // MARK: APK 自动更新（T46）
@@ -1045,15 +1055,48 @@ class ScreenActivity : BaseActivity() {
         Toast.makeText(this, getString(R.string.sent_toast), Toast.LENGTH_SHORT).show()
     }
 
-    private fun send(bytes: ByteArray) {
-        sendExecutor.execute {
-            try {
-                app.connection?.send(bytes)
-            } catch (e: Exception) {
-                // T66：发送失败 Snackbar（可滑动关闭，样式随 M3 主题）
-                handler.post { if (!isFinishing) Snackbar.make(rootFrame,
-                    getString(R.string.send_failed_fmt, e.message), Snackbar.LENGTH_LONG).show() }
+    /** 任意控制请求按不可合并边界入队（保持与手势流的先后顺序）。 */
+    private fun send(bytes: ByteArray) = enqueueInput(InputOp.Raw(bytes))
+
+    /** 入队并确保发送线程上有一次待执行的批量写出（同一时刻只排一个 flush，保持 FIFO）。 */
+    private fun enqueueInput(op: InputOp) {
+        var schedule = false
+        synchronized(inputScheduleLock) {
+            inputCoalescer.add(op)
+            if (!inputFlushScheduled) {
+                inputFlushScheduled = true
+                schedule = true
             }
+        }
+        if (schedule) {
+            try {
+                sendExecutor.execute { flushInputs() }
+            } catch (_: java.util.concurrent.RejectedExecutionException) {
+                synchronized(inputScheduleLock) { inputFlushScheduled = false }
+            }
+        }
+    }
+
+    /** 发送线程：取走合并后的整批请求，一次写出；失败仍按原样弹 Snackbar。 */
+    private fun flushInputs() {
+        val ops = synchronized(inputScheduleLock) {
+            val drained = inputCoalescer.drain()
+            inputFlushScheduled = false
+            drained
+        }
+        if (ops.isEmpty()) return
+        try {
+            val connection = app.connection ?: return
+            val requests = ops.map { it.encode() }
+            if (requests.size == 1) {
+                connection.send(requests[0])
+            } else {
+                connection.sendBatch(requests)
+            }
+        } catch (e: Exception) {
+            // T66：发送失败 Snackbar（可滑动关闭，样式随 M3 主题）
+            handler.post { if (!isFinishing) Snackbar.make(rootFrame,
+                getString(R.string.send_failed_fmt, e.message), Snackbar.LENGTH_LONG).show() }
         }
     }
 
@@ -1419,6 +1462,7 @@ class ScreenActivity : BaseActivity() {
         if (this::speakCountdown.isInitialized) speakCountdown.stop()
         voiceRecognizer?.destroy()
         voiceRecognizer = null
+        synchronized(inputScheduleLock) { inputCoalescer.clear() }
         sendExecutor.shutdownNow()
         try { app.connection?.close() } catch (_: Exception) {}
         app.connection = null

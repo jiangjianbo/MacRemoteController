@@ -341,3 +341,21 @@ README 人工验证清单头部注明设计依据。链接检查通过。
 - [x] T85 GitHub 更新检查代理与容错：release Mac 按环境变量优先走 http/https/all_proxy
       （支持 socks5、no_proxy 例外），无代理直连；代理失败回退直连；超时/网络/解析失败只记日志
       不影响业务；iOS Debug 同样跳过；单测覆盖代理解析优先级与直连回退。
+
+## 阶段十二：热路径性能优化（Batch 1 + Batch 2）
+
+- [x] T86 视频/协议热路径优化（Batch 1）：
+      Android `FrameDecoder` 改偏移/可复用缓冲解码（避免逐帧合并整块拷贝）、`H264Au` 单趟无分配
+      扫描与探测（isIDR/hasSps/findNal 不复制全部 NAL，修复尾部 00 00 00 越界）；`H264VideoDecoder`
+      非阻塞轮询 + 可响应停止 + 有限 join 释放 codec；Mac `H264AnnexB.convert` 直接消费
+      `CMBlockBuffer` 内存不整块拷贝、`prefixingParameterSets` 高效拼接；`H264Encoder` 同步
+      session/pending/hasEmitted/finish 并省去多余 AVCC 拷贝；`SessionRegistry.broadcastVideo`
+      帧只编码一次后广播、会话快照替代逐帧 queue.sync；`NWConnectionAdapter` backlog 线程安全。
+- [x] T87 输入批处理、动态捕获与日志 I/O 优化（Batch 2）：
+      Mac `mouse`/`scroll` 支持 `no-ack:true`（成功不回 ok、失败仍 error）；`subscribe` 原子应用
+      属性并只触发一次观看者统计通知；捕获源支持 fps/quality 动态更新（输出尺寸不变时不重启）；
+      Mac `Log` 复用时间格式化器并异步串行写、`FilePhoneLogStore` 复用目录/写入句柄与字节计数；
+      Android `Requests.mouse/scroll` 支持可选 noAck，新增纯逻辑输入合并器并在投屏页合并连续
+      drag/scroll（不跨离散事件边界）、批量写出且连续事件带 no-ack；`CursorLogFile`/`AppLog`
+      复用追加写入句柄与格式化器保持 write-through/轮转/补报语义；同步协议与设计文档、单测、
+      重建 dist APK（versionCode 26 / 1.23-t87）与真机回归验证。

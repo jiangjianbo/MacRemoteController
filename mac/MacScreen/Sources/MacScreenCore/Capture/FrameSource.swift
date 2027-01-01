@@ -56,6 +56,14 @@ public protocol FrameSource: AnyObject {
     func start() throws
     func stop()
     var running: Bool { get }
+    /// T87：输出尺寸不变时原地更新 fps/quality；返回 false 表示源不支持，需要重启。
+    @discardableResult
+    func update(fps: Int, quality: Double) -> Bool
+}
+
+public extension FrameSource {
+    @discardableResult
+    func update(fps: Int, quality: Double) -> Bool { false }
 }
 
 /// 捕获失败原因。
@@ -85,11 +93,13 @@ public final class MockFrameSource: FrameSource {
     private let queue = DispatchQueue(label: "macscreen.mockcapture")
     private var timer: DispatchSourceTimer?
     private var frameIndex = 0
-    private let fps: Int
+    private var fps: Int
+    private var quality: Double
 
-    public init(width: Int = 800, height: Int = 500, fps: Int = 12) {
+    public init(width: Int = 800, height: Int = 500, fps: Int = 12, quality: Double = 0.6) {
         self.info = FrameSourceInfo(pixelWidth: width, pixelHeight: height)
         self.fps = fps
+        self.quality = quality
     }
 
     public func start() throws {
@@ -106,6 +116,21 @@ public final class MockFrameSource: FrameSource {
         timer?.cancel()
         timer = nil
         running = false
+    }
+
+    /// T87：尺寸不变，直接调整定时器周期与 JPEG 质量，不重建源。
+    @discardableResult
+    public func update(fps: Int, quality: Double) -> Bool {
+        let f = max(1, fps)
+        let q = min(1.0, max(0.1, quality))
+        queue.sync {
+            self.fps = f
+            self.quality = q
+            guard let timer = self.timer else { return }
+            let interval = 1.0 / Double(f)
+            timer.schedule(deadline: .now() + interval, repeating: interval)
+        }
+        return true
     }
 
     /// 生成一帧测试图案（渐变底 + 帧号 + 时间戳文字）。
@@ -138,7 +163,7 @@ public final class MockFrameSource: FrameSource {
         NSAttributedString(string: text, attributes: attrs)
             .draw(in: CGRect(x: 20, y: CGFloat(h) / 2 - 20, width: CGFloat(w) - 40, height: 40))
         guard let image = ctx.makeImage(),
-              let jpeg = JPEGEncoder.encode(image, quality: 0.6, maxWidth: 0) else { return }
+              let jpeg = JPEGEncoder.encode(image, quality: quality, maxWidth: 0) else { return }
         onFrame?(jpeg)
     }
 }
@@ -155,8 +180,9 @@ public final class DisplayStreamH264Source: FrameSource {
     public let info: FrameSourceInfo
 
     private let displayID: CGDirectDisplayID
-    private let fps: Int
-    private let bitrate: Int
+    private var fps: Int
+    private var bitrate: Int
+    private var quality: Double
     private let queue = DispatchQueue(label: "macscreen.capture.h264")
     /// mach_absolute_time 刻度 → 秒 的换算系数（displayTime 为 Mach 刻度）。
     private let machToSeconds: Double
@@ -178,6 +204,7 @@ public final class DisplayStreamH264Source: FrameSource {
         let ph = max(1, Int((bounds.height * (Double(pw) / max(bounds.width, 1))).rounded()))
         self.info = FrameSourceInfo(pixelWidth: pw, pixelHeight: ph)
         self.bitrate = BitratePolicy.bitrate(width: pw, height: ph, fps: fps, quality: quality)
+        self.quality = quality
         var timebase = mach_timebase_info_data_t()
         _ = mach_timebase_info(&timebase)
         self.machToSeconds = Double(timebase.numer) / Double(timebase.denom) / 1_000_000_000
@@ -212,6 +239,21 @@ public final class DisplayStreamH264Source: FrameSource {
         stream = nil
         encoder?.finish()
         encoder = nil
+    }
+
+    /// T87：输出尺寸不变时原地更新限速间隔、目标码率与编码器期望帧率，不重启 CGDisplayStream。
+    @discardableResult
+    public func update(fps: Int, quality: Double) -> Bool {
+        let f = max(1, fps)
+        let q = min(1.0, max(0.1, quality))
+        queue.sync {
+            self.fps = f
+            self.quality = q
+            self.bitrate = BitratePolicy.bitrate(width: info.pixelWidth,
+                                                 height: info.pixelHeight, fps: f, quality: q)
+            self.encoder?.update(fps: f, bitrate: self.bitrate)
+        }
+        return running
     }
 
     /// 屏幕变化回调（在捕获队列上）：限速 → IOSurface 包 CVPixelBuffer → 硬编码器。

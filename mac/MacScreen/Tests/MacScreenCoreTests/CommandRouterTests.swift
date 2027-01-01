@@ -87,6 +87,58 @@ final class CommandRouterTests: XCTestCase {
         }
     }
 
+    // MARK: T87 no-ack
+
+    func testMouseNoAckSuppressesOkButStillInjects() {
+        let events = router.handle(req("mouse", ["action": "drag", "x": 0.5, "y": 0.5,
+                                                 "no-ack": true], id: 7),
+                                   session: makeStubSession())
+        XCTAssertTrue(events.isEmpty, "no-ack 成功注入不应回 ok")
+        XCTAssertEqual(injector.actions.count, 1, "仍需真实注入")
+        XCTAssertEqual(injector.actions[0].payload["action"], "drag")
+    }
+
+    func testScrollNoAckSuppressesOkButStillInjects() {
+        let events = router.handle(req("scroll", ["dx": 3, "dy": -4, "no-ack": true], id: 8),
+                                   session: makeStubSession())
+        XCTAssertTrue(events.isEmpty)
+        XCTAssertEqual(injector.actions.count, 1)
+        XCTAssertEqual(injector.actions[0].kind, "scroll")
+        XCTAssertEqual(injector.actions[0].payload["dx"], "3.0")
+        XCTAssertEqual(injector.actions[0].payload["dy"], "-4.0")
+    }
+
+    func testNoAckFalseKeepsLegacyOk() {
+        let events = router.handle(req("mouse", ["action": "click", "x": 0.1, "y": 0.1,
+                                                 "no-ack": false], id: 9),
+                                   session: makeStubSession())
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(events[0].dict["op"] as? String, "ok")
+        XCTAssertEqual((events[0].dict["id"] as? NSNumber)?.intValue, 9)
+    }
+
+    func testNoAckStillReturnsBadRequestAndInjectFailed() {
+        let bad = router.handle(req("mouse", ["action": "teleport", "x": 0.1, "y": 0.1,
+                                              "no-ack": true], id: 10),
+                                session: makeStubSession())
+        XCTAssertEqual(bad.first?.dict["op"] as? String, "error")
+        XCTAssertEqual(bad.first?.dict["code"] as? String, "bad-request")
+        XCTAssertEqual((bad.first?.dict["id"] as? NSNumber)?.intValue, 10)
+
+        injector.failMouse = true
+        let mouseFail = router.handle(req("mouse", ["action": "drag", "x": 0.1, "y": 0.1,
+                                                    "no-ack": true], id: 11),
+                                      session: makeStubSession())
+        XCTAssertEqual(mouseFail.first?.dict["code"] as? String, "inject-failed")
+        XCTAssertEqual((mouseFail.first?.dict["id"] as? NSNumber)?.intValue, 11)
+
+        injector.failScroll = true
+        let scrollFail = router.handle(req("scroll", ["dx": 1, "dy": 1, "no-ack": true], id: 12),
+                                       session: makeStubSession())
+        XCTAssertEqual(scrollFail.first?.dict["code"] as? String, "inject-failed")
+        XCTAssertEqual((scrollFail.first?.dict["id"] as? NSNumber)?.intValue, 12)
+    }
+
     // MARK: 文本与按键
 
     func testTypeTextWithSubmit() {

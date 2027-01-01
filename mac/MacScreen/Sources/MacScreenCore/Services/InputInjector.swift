@@ -183,17 +183,22 @@ public final class MockInputInjector: InputInjector {
 
     public private(set) var actions: [RecordedAction] = []
     public var mainScreen: (width: Double, height: Double) = (1440, 900)
+    /// 模拟注入失败（测试 no-ack 仍回 error 用）。
+    public var failMouse = false
+    public var failScroll = false
     /// 每次注入后回调（测试用）。
     public var onAction: ((RecordedAction) -> Void)?
 
     public init() {}
 
     public func mouse(action: MouseAction, x: Double, y: Double) -> Bool {
+        if failMouse { return false }
         record("mouse", ["action": action.rawValue, "x": String(x), "y": String(y)])
         return true
     }
 
     public func scroll(dx: Double, dy: Double, x: Double?, y: Double?) -> Bool {
+        if failScroll { return false }
         record("scroll", ["dx": String(dx), "dy": String(dy)])
         return true
     }

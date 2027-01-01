@@ -15,29 +15,49 @@ public enum H264AnnexB {
 
     /// AVCC 访问单元 → Annex-B 访问单元，同时报告是否含 IDR 切片。
     /// AVCC 布局：若干「4 字节大端长度 + NAL」；异常数据返回 nil（调用侧丢帧）。
+    /// T86：直接读取原始连续内存（`CMBlockBuffer` 无需先拷成 `Data`），一次分配输出、
+    /// 按起始码等长替换长度前缀（输出字节数 == 输入字节数），仅在复制 NAL 载荷时发生一次拷贝。
     public static func convert(avcc: Data) -> (annexB: Data, hasIDR: Bool)? {
-        let bytes = [UInt8](avcc)
-        guard bytes.count >= 4 else { return nil }
-        var out = Data()
+        avcc.withUnsafeBytes { convert(bytes: $0) }
+    }
+
+    /// 直接消费原始 AVCC 字节（`H264Encoder` 从 `CMBlockBuffer` 取连续内存后调用，零 AVCC 拷贝）。
+    public static func convert(bytes: UnsafeRawBufferPointer) -> (annexB: Data, hasIDR: Bool)? {
+        let count = bytes.count
+        guard count >= 4, let srcBase = bytes.baseAddress else { return nil }
+        var out = Data(count: count)
         var hasIDR = false
         var offset = 0
-        while offset + 4 <= bytes.count {
-            let length = (Int(bytes[offset]) << 24) | (Int(bytes[offset + 1]) << 16)
-                | (Int(bytes[offset + 2]) << 8) | Int(bytes[offset + 3])
-            offset += 4
-            guard length > 0, offset + length <= bytes.count else { return nil }
-            out.append(contentsOf: startCode)
-            out.append(contentsOf: bytes[offset ..< offset + length])
-            if nalType(of: bytes[offset ..< offset + length]) == 5 { hasIDR = true }
-            offset += length
+        var outOffset = 0
+        let ok: Bool = out.withUnsafeMutableBytes { rawDst in
+            guard let dstBase = rawDst.baseAddress else { return false }
+            let dst = dstBase.bindMemory(to: UInt8.self, capacity: count)
+            while offset + 4 <= count {
+                let length = (Int(bytes[offset]) << 24) | (Int(bytes[offset + 1]) << 16)
+                    | (Int(bytes[offset + 2]) << 8) | Int(bytes[offset + 3])
+                offset += 4
+                guard length > 0, length <= count - offset else { return false }
+                // 4 字节起始码 00 00 00 01 等长替换 4 字节长度前缀
+                dst[outOffset] = 0
+                dst[outOffset + 1] = 0
+                dst[outOffset + 2] = 0
+                dst[outOffset + 3] = 1
+                outOffset += 4
+                UnsafeMutableRawPointer(dstBase).advanced(by: outOffset)
+                    .copyMemory(from: srcBase.advanced(by: offset), byteCount: length)
+                if (bytes[offset] & 0x1F) == 5 { hasIDR = true }
+                offset += length
+                outOffset += length
+            }
+            return offset == count && outOffset > 4
         }
-        guard offset == bytes.count, out.count > 4 else { return nil }
+        guard ok else { return nil }
         return (out, hasIDR)
     }
 
     /// 在 Annex-B 访问单元前拼上 SPS/PPS（每个前加起始码）。
     public static func prefixingParameterSets(sps: Data, pps: Data, annexB: Data) -> Data {
-        var out = Data(capacity: sps.count + pps.count + annexB.count + 8)
+        var out = Data(capacity: startCode.count * 2 + sps.count + pps.count + annexB.count)
         out.append(contentsOf: startCode)
         out.append(sps)
         out.append(contentsOf: startCode)

@@ -104,7 +104,9 @@ public final class CaptureController {
     }
 
     /// 重算捕获应否运行及运行参数（幂等，可反复调用）：
-    /// 目标 = 总开关 captureEnabled && 订阅者 > 0；参数变化（降帧/视口/设置）则重启源。
+    /// 目标 = 总开关 captureEnabled && 订阅者 > 0；参数变化时：
+    /// T87：输出尺寸（maxWidth/视口）不变 → 原地更新 fps/quality（不重启 CGDisplayStream/编码器）；
+    /// 仅当输出尺寸变化或源不支持动态更新时才重启源。
     /// 菜单栏「暂停投屏」、手机 set-capture、订阅/后台变化都收敛到这一处。
     public func refresh() {
         let desired = settings.captureEnabled && videoSubscribers > 0
@@ -113,7 +115,20 @@ public final class CaptureController {
             return
         }
         if isRunning {
-            if runningParams != effectiveParams { restart() }
+            let params = effectiveParams
+            guard let running = runningParams else {
+                restart()
+                return
+            }
+            if running == params { return }
+            if running.maxWidth == params.maxWidth,
+               let source = source,
+               source.update(fps: params.fps, quality: params.quality) {
+                runningParams = params
+                Log.i("捕获参数动态更新：fps≤\(params.fps) quality=\(params.quality) maxWidth=\(params.maxWidth)")
+                return
+            }
+            restart()
         } else {
             startIfNeeded()
         }
@@ -184,7 +199,7 @@ public final class CaptureController {
     private func mockSource(params: SourceParams) -> MockFrameSource {
         let w = params.maxWidth > 0 ? params.maxWidth : 800
         return MockFrameSource(width: w, height: max(1, Int((Double(w) * 500.0 / 800.0).rounded())),
-                               fps: params.fps)
+                               fps: params.fps, quality: params.quality)
     }
 
     private func emitState() {

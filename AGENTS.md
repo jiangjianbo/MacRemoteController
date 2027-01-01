@@ -90,9 +90,10 @@ T51 握手上报，登记进设备目录并在菜单栏设备列表展示；直�
 `subscribe{video,active?,viewportW?}`
 (active=false=退后台保订阅降帧；viewportW=手机视口宽px，Mac按min(设置,视口)缩放)、
 `set-capture{enabled?,fps?,quality?,maxWidth?}`、`list-windows`、`activate-window{windowId}`、
-`mouse{action: click|double|right|down|move|drag|up, x, y}`(x,y 为 0~1 归一化坐标)、
-`scroll{dx,dy}`(像素增量，T45：dy>0=向下滚/内容上移、dx>0=向右滚；客户端按画面 fit 逆变换
-实现「内容跟手」，Mac 端以 wheel 像素单位注入)、`type-text{text,submit?}`、`press-key{key,modifiers?}`、
+`mouse{action: click|double|right|down|move|drag|up, x, y, no-ack?}`(x,y 为 0~1 归一化坐标)、
+`scroll{dx,dy,no-ack?}`(像素增量，T45：dy>0=向下滚/内容上移、dx>0=向右滚；客户端按画面 fit 逆变换
+实现「内容跟手」，Mac 端以 wheel 像素单位注入；T87：`no-ack=true` 成功注入不回 `ok`、失败仍回
+`error`，客户端可合并未发出的连续 drag/相邻 scroll 且不跨离散事件边界)、`type-text{text,submit?}`、`press-key{key,modifiers?}`、
 `upload-log{text}`(T55 调试日志上报：手机把 AppLog 缓冲批量发来，Mac 按设备追加落盘
 logs/phone-logs/<设备名>-<deviceId 前8位>.log，每批首行带时间戳，超 1MB 轮转 .old；
 单批上限 256KB，未启用时回 log-upload-disabled)。

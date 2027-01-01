@@ -38,7 +38,7 @@ main.swift / Runtime ── 组装与生命周期
 
 ## 3. 关键数据流
 
-**视频流**：Session 订阅 → CaptureController → DisplayStreamH264Source：CGDisplayStream 画面变化回调 IOSurface（FrameRateLimiter 按 fps 上限放行）→ H264Encoder（VideoToolbox 硬编，宽度 = min(设置 maxWidth, viewportW)，quality→码率）→ AVCC 转 Annex-B（首个访问单元/每个 IDR 内嵌 SPS/PPS）→ Session 发送队列（积压 >3 帧丢最旧）→ 0x03 帧；静止画面系统不推帧（注册表 heartbeat 控制帧保活）。Mock 源产 0x02 JPEG。
+**视频流**：Session 订阅 → CaptureController → DisplayStreamH264Source：CGDisplayStream 画面变化回调 IOSurface（FrameRateLimiter 按 fps 上限放行）→ H264Encoder（VideoToolbox 硬编，宽度 = min(设置 maxWidth, viewportW)，quality→码率）→ AVCC 转 Annex-B（首个访问单元/每个 IDR 内嵌 SPS/PPS）→ SessionRegistry 编码 `ProtocolFrame` 一次后广播给各订阅会话 → Session 发送队列（积压 >3 帧丢最旧）→ 0x03 帧；静止画面系统不推帧（注册表 heartbeat 控制帧保活）。Mock 源产 0x02 JPEG。T87 起 `fps`/`quality` 动态更新（限速间隔、编码器码率/期望帧率）不重建源，仅输出尺寸变化才重启；`SessionRegistry` 用锁保护的会话快照取代逐帧 `queue.sync`。
 
 **保活**：SessionRegistry 每 15s 对 `wantsVideo` 会话广播 `heartbeat` 控制帧并刷看门狗（替代 T64 前的 1fps 心跳视频帧）。
 
@@ -47,15 +47,17 @@ main.swift / Runtime ── 组装与生命周期
 - `scroll`：像素增量 → wheel 事件注入（方向语义见 [protocol-frame](../../details/protocol-frame.md)）
 - `type-text`：unicode 注入（`submit` 追加 Return）；`press-key`：键值+修饰键映射
 - `list-windows`/`activate-window`：WindowService（全屏应用激活需「忽略其他应用」离开全屏 Space）
-- `upload-log`：PhoneLogStore 落盘（规则见 [session-lifecycle](../../details/session-lifecycle.md)）
+- `mouse`/`scroll` 带 `no-ack:true` 时仍正常注入，成功不回 `ok`（减少连续手势回执），参数错误/注入失败仍回 `error`
+- `upload-log`：PhoneLogStore 落盘（规则见 [session-lifecycle](../../details/session-lifecycle.md)）；T87 复用目录/文件句柄并按设备维护已写字节数，轮转时关闭重开，语义不变
 
 **配对流**：菜单栏「配对二维码」→ PairingService 生成 QR（host/port/token/k）→ 手机扫码 → 加密 hello → DeviceDirectory 登记/签发 deviceToken → hello-ack。
 
 ## 4. 会话与线程模型
 
 - AgentServer（NWListener）每连接建 Connection → LANGuard 准入 → Session 状态机（AWAIT_HELLO 5s → ACTIVE 45s 看门狗）；规则以系统级 [session-lifecycle](../../details/session-lifecycle.md) 为权威。
-- SessionRegistry 维护多设备会话；捕获循环独立于会话（无订阅者时降频/暂停）。
-- 队列模型：网络回调（Network.framework 队列）与捕获/注入分离，命令经 CommandRouter 串行执行避免 CGEvent 竞态。
+- SessionRegistry 维护多设备会话；捕获循环独立于会话（无订阅者时降频/暂停）。广播视频/事件用受锁保护的会话快照（避免逐帧 `queue.sync`），帧编码只在注册表做一次；`NWConnectionAdapter.sendBacklog` 由锁保护跨线程读写；`subscribe` 一次原子应用并只触发一次观看者统计通知。
+- 队列模型：网络回调（Network.framework 队列）与捕获/注入分离，命令经 CommandRouter 串行执行避免 CGEvent 竞态。H.264 转换直接消费 `CMBlockBuffer` 连续内存（不先拷贝 AVCC `Data`），编码器 `session/pending/hasEmitted` 加锁，输出回调释放锁后再调用下游。
+- 日志：`Log` 复用 `DateFormatter` 并在串行队列异步写 stderr/文件（不阻塞网络/捕获线程）；`FilePhoneLogStore` 复用目录与打开的文件句柄（仍按批同步落盘，测试/退出前可见）。
 
 ## 5. Mock 与降级策略（概要）
 

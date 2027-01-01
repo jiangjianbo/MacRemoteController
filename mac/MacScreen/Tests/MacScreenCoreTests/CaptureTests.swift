@@ -225,9 +225,54 @@ final class SubscriberGatingTests: XCTestCase {
         XCTAssertTrue(controller.isRunning)
         settings.fps = 24
         controller.refresh()
-        XCTAssertTrue(controller.isRunning, "参数变化应重启源继续运行")
+        XCTAssertTrue(controller.isRunning, "参数变化应更新源继续运行")
         XCTAssertEqual(controller.currentInfo().fps, 24)
         controller.setViewers(stats(0))
+    }
+
+    /// T87：fps/quality 变化在输出尺寸不变时动态更新（不 stop/start，无额外状态事件）；
+    /// maxWidth/视口变化导致输出尺寸改变时才重启源。
+    func testDynamicFpsQualityUpdateDoesNotRestartButWidthChangeDoes() {
+        let (controller, settings) = makeController()
+        var stateEvents: [ServerEvent] = []
+        controller.onStateChange = { stateEvents.append($0) }
+        controller.setViewers(stats(1))
+        XCTAssertTrue(controller.isRunning)
+        XCTAssertEqual(stateEvents.count, 1, "启动时一次 capture-state")
+
+        settings.fps = 24
+        controller.refresh()
+        settings.quality = 0.9
+        controller.refresh()
+        XCTAssertEqual(controller.currentInfo().fps, 24)
+        XCTAssertEqual(controller.currentInfo().quality, 0.9, accuracy: 0.0001)
+        XCTAssertEqual(stateEvents.count, 1, "动态更新不得触发重启（无 stop/start 状态事件）")
+
+        // 视口导致 maxWidth 改变 → 输出尺寸变化 → 必须重启源（stop+start 各一次状态事件）
+        controller.setViewers(stats(1, minWidth: 720))
+        XCTAssertTrue(controller.isRunning)
+        XCTAssertEqual(controller.currentInfo().maxWidth, 720)
+        XCTAssertGreaterThanOrEqual(stateEvents.count, 2, "尺寸变化应重启并发出状态事件")
+        controller.setViewers(stats(0))
+    }
+
+    /// Mock 源支持原地 update；更新后仍持续出帧，stop 正常。
+    func testMockFrameSourceDynamicUpdate() throws {
+        let source = MockFrameSource(width: 320, height: 200, fps: 30, quality: 0.5)
+        XCTAssertTrue(source.update(fps: 15, quality: 0.8))
+        XCTAssertTrue(source.update(fps: 0, quality: 5.0), "非法参数应被夹紧而非崩溃")
+        var frames = 0
+        let got = expectation(description: "frame-after-update")
+        let once = FulfillOnce(got)
+        source.onFrame = { _ in
+            frames += 1
+            once.call()
+        }
+        try source.start()
+        wait(for: [got], timeout: 3)
+        XCTAssertTrue(source.update(fps: 20, quality: 0.7))
+        source.stop()
+        XCTAssertGreaterThanOrEqual(frames, 1)
     }
 
     /// 全部观看者退后台：保持订阅不停止，但帧率压到 idleFps；回前台恢复。
@@ -327,6 +372,13 @@ final class H264PipelineTests: XCTestCase {
         XCTAssertNil(H264AnnexB.convert(avcc: Data([0x00, 0x00, 0x00])))
         // 空载荷拒绝
         XCTAssertNil(H264AnnexB.convert(avcc: Data([0x00, 0x00, 0x00, 0x00])))
+
+        // T86：直接消费原始内存重载与 Data 重载结果一致（供 CMBlockBuffer 零拷贝调用）
+        let rawResult: (annexB: Data, hasIDR: Bool)? = avcc.withUnsafeBytes {
+            H264AnnexB.convert(bytes: $0)
+        }
+        XCTAssertEqual(rawResult?.annexB, result?.annexB)
+        XCTAssertEqual(rawResult?.hasIDR, true)
     }
 
     /// SPS/PPS 前置拼接：起始码 + 参数集 + 原访问单元。

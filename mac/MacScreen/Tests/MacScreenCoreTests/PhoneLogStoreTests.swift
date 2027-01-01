@@ -140,4 +140,50 @@ final class PhoneLogStoreTests: XCTestCase {
         XCTAssertTrue(newContent.contains("bbbb"), "新文件应是第二批内容；实际：\(newContent)")
         XCTAssertFalse(newContent.contains("aaaa"), "旧内容应已挪走；实际：\(newContent)")
     }
+
+    /// T87：复用句柄跨轮转：连续多批写入、两轮轮转都能正确关闭旧句柄并重建新文件。
+    func testFileStoreReopenAfterRepeatedRotations() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phone-log-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fsStore = FilePhoneLogStore(directory: dir, maxBytes: 70)
+        // 单批约 33B：a+b=66 不轮转，+c=99 超限轮转；d 写入新文件，+e 再次轮转
+        fsStore.append(deviceName: "P", deviceId: nil, text: "batch-a")
+        fsStore.append(deviceName: "P", deviceId: nil, text: "batch-b")
+        let file = dir.appendingPathComponent("P.log")
+        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("batch-a"))
+        fsStore.append(deviceName: "P", deviceId: nil, text: "batch-c")
+        let old1 = dir.appendingPathComponent("P.log.old")
+        let afterFirstRotate = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(afterFirstRotate.contains("batch-c"))
+        XCTAssertFalse(afterFirstRotate.contains("batch-a"))
+        XCTAssertTrue(try String(contentsOf: old1, encoding: .utf8).contains("batch-a"))
+
+        fsStore.append(deviceName: "P", deviceId: nil, text: "batch-d")
+        fsStore.append(deviceName: "P", deviceId: nil, text: "batch-e")
+        let afterSecondRotate = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(afterSecondRotate.contains("batch-e"), "第二轮轮转后应重开新文件继续写")
+        XCTAssertFalse(afterSecondRotate.contains("batch-c"))
+        let old2 = try String(contentsOf: old1, encoding: .utf8)
+        XCTAssertTrue(old2.contains("batch-c") && old2.contains("batch-d"), "轮转件应覆盖为最近一轮内容；实际：\(old2)")
+        XCTAssertFalse(old2.contains("batch-a"))
+    }
+
+    /// T87：目录已有同名日志时按磁盘现有大小判断是否轮转（缓存未命中走文件属性）。
+    func testFileStoreCountsPreexistingFileSize() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phone-log-tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("P.log")
+        try String(repeating: "x", count: 100).write(to: file, atomically: true, encoding: .utf8)
+
+        let fsStore = FilePhoneLogStore(directory: dir, maxBytes: 120)
+        fsStore.append(deviceName: "P", deviceId: nil, text: "new-batch")
+        let old = dir.appendingPathComponent("P.log.old")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: old.path), "旧文件 100B + 新批超限应轮转")
+        let content = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(content.contains("new-batch"))
+        XCTAssertFalse(content.contains("xxxx"))
+    }
 }

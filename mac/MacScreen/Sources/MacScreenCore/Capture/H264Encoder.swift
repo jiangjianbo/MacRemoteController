@@ -24,6 +24,9 @@ public final class H264Encoder {
     private let maxPending = 3
     /// 是否已产出过访问单元（首帧必须带参数集，即使它不是 IDR）。
     private var hasEmitted = false
+    /// 保护 session/pending/hasEmitted/finished：encode/finish/update 与 VT 输出回调在不同线程。
+    private let lock = NSLock()
+    private var finished = false
 
     /// VTCompressionSessionCreate 的 outputCallback 需要 C 函数指针，经 box 间接持有
     /// self（weak，避免回调引用环）。
@@ -41,14 +44,23 @@ public final class H264Encoder {
     }
 
     deinit {
-        if let session = session {
-            VTCompressionSessionInvalidate(session)
+        lock.lock()
+        let s = session
+        session = nil
+        finished = true
+        lock.unlock()
+        if let s = s {
+            VTCompressionSessionInvalidate(s)
         }
     }
 
     /// 编码一帧；返回 false 表示被拒收（会话不可用或拥塞超限），调用侧直接丢帧。
     public func encode(_ pixelBuffer: CVPixelBuffer, ptsSeconds: Double) -> Bool {
-        guard let session = session, pending < maxPending else { return false }
+        lock.lock()
+        guard !finished, let session = session, pending < maxPending else {
+            lock.unlock()
+            return false
+        }
         pending += 1
         let status = VTCompressionSessionEncodeFrame(
             session,
@@ -60,18 +72,46 @@ public final class H264Encoder {
             infoFlagsOut: nil)
         if status != noErr {
             pending -= 1
+            lock.unlock()
+            return false
+        }
+        lock.unlock()
+        return true
+    }
+
+    /// T87：输出尺寸不变时动态更新帧率/码率（不重建 VT 会话）。返回属性设置是否成功。
+    @discardableResult
+    public func update(fps: Int, bitrate: Int) -> Bool {
+        let f = max(1, fps)
+        let properties: [CFString: Any] = [
+            kVTCompressionPropertyKey_AverageBitRate: max(1, bitrate),
+            kVTCompressionPropertyKey_ExpectedFrameRate: Int32(f),
+            kVTCompressionPropertyKey_MaxKeyFrameInterval: Int32(max(f * 2, 2)),
+        ]
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished, let session = session else { return false }
+        let status = VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary)
+        if status != noErr {
+            Log.e("H264 编码器动态更新失败（fps=\(f) bitrate=\(bitrate)）：\(status)")
             return false
         }
         return true
     }
 
     /// 结束会话（冲刷未决帧并释放编码器）。停源时调用；之后 encode 一律拒收。
+    /// 不持锁等待 VT 冲刷：先摘除 session 并置 finished，回调看到 finished 后忽略剩余帧。
     public func finish() {
-        if let session = session {
+        lock.lock()
+        let s = session
+        session = nil
+        finished = true
+        pending = 0
+        lock.unlock()
+        if let session = s {
             VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
             VTCompressionSessionInvalidate(session)
         }
-        session = nil
     }
 
     // MARK: - 内部
@@ -129,28 +169,52 @@ public final class H264Encoder {
     }
 
     /// VT 输出回调（非 self 持有队列）：AVCC → Annex-B，IDR/首帧前置 SPS/PPS。
+    /// T86：优先直接读取 CMBlockBuffer 连续内存（省去 AVCC 整块拷贝）；
+    /// 只在输出回调末尾（解锁后）调用下游，避免下游回调与编码器状态互锁。
     private func handleOutput(status: OSStatus, sampleBuffer: CMSampleBuffer?) {
-        pending = max(0, pending - 1)
-        guard status == noErr, let sampleBuffer = sampleBuffer,
+        lock.lock()
+        if pending > 0 { pending -= 1 }
+        let ignore = finished
+        lock.unlock()
+        guard !ignore, status == noErr, let sampleBuffer = sampleBuffer,
               CMSampleBufferDataIsReady(sampleBuffer) else { return }
-        guard let desc = CMSampleBufferGetFormatDescription(sampleBuffer),
+        guard CMSampleBufferGetFormatDescription(sampleBuffer) != nil,
               let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
         let size = CMSampleBufferGetTotalSampleSize(sampleBuffer)
         guard size > 0 else { return }
-        var avcc = Data(count: size)
-        let copied = avcc.withUnsafeMutableBytes {
-            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size, destination: $0.baseAddress!)
+
+        let converted: (annexB: Data, hasIDR: Bool)?
+        var lengthAtOffset = 0
+        var totalLength = 0
+        var dataPointer: UnsafeMutablePointer<Int8>?
+        let pointerStatus = CMBlockBufferGetDataPointer(
+            block, atOffset: 0, lengthAtOffsetOut: &lengthAtOffset,
+            totalLengthOut: &totalLength, dataPointerOut: &dataPointer)
+        if pointerStatus == kCMBlockBufferNoErr,
+           let pointer = dataPointer, lengthAtOffset >= size {
+            let raw = UnsafeRawBufferPointer(start: UnsafeRawPointer(pointer), count: size)
+            converted = H264AnnexB.convert(bytes: raw)
+        } else {
+            var avcc = Data(count: size)
+            let copied = avcc.withUnsafeMutableBytes {
+                CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size,
+                                           destination: $0.baseAddress!)
+            }
+            guard copied == kCMBlockBufferNoErr else { return }
+            converted = H264AnnexB.convert(avcc: avcc)
         }
-        guard copied == kCMBlockBufferNoErr,
-              let (annexB, hasIDR) = H264AnnexB.convert(avcc: avcc) else { return }
+        guard let (annexB, hasIDR) = converted else { return }
+        guard let desc = CMSampleBufferGetFormatDescription(sampleBuffer) else { return }
+
+        lock.lock()
+        let includeParameterSets = hasIDR || !hasEmitted
+        hasEmitted = true
+        lock.unlock()
 
         var payload = annexB
-        if hasIDR || !hasEmitted {
-            if let (sps, pps) = Self.parameterSets(of: desc) {
-                payload = H264AnnexB.prefixingParameterSets(sps: sps, pps: pps, annexB: annexB)
-            }
+        if includeParameterSets, let (sps, pps) = Self.parameterSets(of: desc) {
+            payload = H264AnnexB.prefixingParameterSets(sps: sps, pps: pps, annexB: annexB)
         }
-        hasEmitted = true
         onAccessUnit?(payload)
     }
 

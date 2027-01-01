@@ -23,10 +23,12 @@ public final class Session {
     public private(set) var deviceName = "unknown"
     /// 手机安装级 UUID（T43/T55）：hello 带来时记录，供设备目录反查与日志落盘命名。
     public private(set) var deviceId: String?
+    /// T87：一次性应用 subscribe 的多个观看属性期间抑制逐属性通知。
+    private var isApplyingSubscription = false
     /// 是否订阅视频帧。变化时通知注册表重算观看者统计（触发捕获门控启停）。
     public var wantsVideo = false {
         didSet {
-            guard oldValue != wantsVideo else { return }
+            guard oldValue != wantsVideo, !isApplyingSubscription else { return }
             registry.viewersDidChange()
         }
     }
@@ -34,14 +36,14 @@ public final class Session {
     /// 回前台免重连（手机熄屏深睡时 ping 被推迟，靠 Mac 端 heartbeat 控制帧喂看门狗）。
     public var isViewerActive = true {
         didSet {
-            guard oldValue != isViewerActive else { return }
+            guard oldValue != isViewerActive, !isApplyingSubscription else { return }
             registry.viewersDidChange()
         }
     }
     /// 手机视口宽度提示（px）：Mac 按 min(设置 maxWidth, 视口) 缩放，省带宽与解码内存。
     public var viewportWidth: Int? {
         didSet {
-            guard oldValue != viewportWidth else { return }
+            guard oldValue != viewportWidth, !isApplyingSubscription else { return }
             registry.viewersDidChange()
         }
     }
@@ -58,6 +60,29 @@ public final class Session {
         authLock.lock()
         _isAuthenticated = value
         authLock.unlock()
+    }
+
+    /// T87：一次原子应用订阅参数并最多触发一次观看者统计通知。
+    /// `wantsVideo=false` 时按既有语义复位前台活跃与视口；active/viewport 为 nil 表示保持原值。
+    func applySubscription(wantsVideo: Bool, isViewerActive: Bool?, viewportWidth: Int?) {
+        let newActive: Bool
+        let newWidth: Int?
+        if wantsVideo {
+            newActive = isViewerActive ?? self.isViewerActive
+            newWidth = viewportWidth ?? self.viewportWidth
+        } else {
+            newActive = true
+            newWidth = nil
+        }
+        let changed = self.wantsVideo != wantsVideo
+            || self.isViewerActive != newActive
+            || self.viewportWidth != newWidth
+        isApplyingSubscription = true
+        self.wantsVideo = wantsVideo
+        self.isViewerActive = newActive
+        self.viewportWidth = newWidth
+        isApplyingSubscription = false
+        if changed { registry.viewersDidChange() }
     }
 
     private var decoder = FrameDecoder()
@@ -335,13 +360,12 @@ public final class Session {
     }
 
     /// 视频帧：仅发给已订阅且背压未超限的会话（超限丢帧，保实时性）。
-    /// h264=true 发 0x03 帧（真实捕获硬编码流），否则 JPEG 0x02（Mock 源）。
-    func deliverVideoFrame(_ data: Data, h264: Bool) {
+    /// T86：`encodedFrame` 由 SessionRegistry 统一编码一次后广播（不再逐会话重复编码）。
+    func deliverVideoFrame(_ encodedFrame: Data) {
         queue.async { [weak self] in
             guard let self = self, self.state == .active, self.wantsVideo, !self.isClosed else { return }
             guard self.connection.sendBacklog < self.registry.videoBacklogLimit else { return }
-            let frame = h264 ? ProtocolFrame.h264(data) : ProtocolFrame.jpeg(data)
-            self.connection.send(frame.encoded())
+            self.connection.send(encodedFrame)
             self.lastActivity = Date()
         }
     }

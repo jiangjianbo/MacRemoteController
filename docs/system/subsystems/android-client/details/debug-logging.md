@@ -25,9 +25,11 @@ AppLog.i/w/e ──┬─ logcat
 SharedPreferences["applog"].upload_cursor（已上报字节偏移）──┘
 ```
 
-- **write-through**：每条日志生成即追加落盘（`appendText`，无缓冲延迟），崩溃钩子
+- **write-through**：每条日志生成即追加落盘（T87 起复用追加 `FileOutputStream`，不逐行
+  open/close；无缓冲延迟），崩溃钩子
   （`ClientApp.installCrashLogger` 调 `AppLog.e("Crash",…,throwable)`）写入的栈同样
-  进文件——崩溃栈下次启动必然可补报；
+  进文件——崩溃栈下次启动必然可补报；时间格式化在 `AppLog` 锁内复用同一 `SimpleDateFormat`，
+  避免并发写日志时格式化器竞态；轮转前关闭旧写入句柄；
 - **游标补报**：`takePending()` 语义从「取走内存缓冲」改为「从文件游标处取下一批，
   取后前移并持久化游标」——FIFO 先补旧账再发新账，跨启动/跨会话生效；调用方
   （`ScreenActivity.logFlushTask`，连接后 1s 首发然后每 10s）无需任何改动；

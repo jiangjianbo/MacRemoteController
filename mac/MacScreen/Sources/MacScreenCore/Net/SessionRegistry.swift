@@ -19,6 +19,9 @@ public struct ViewerStats: Equatable {
 /// 会话注册表：集中管理在线会话，负责广播视频帧与事件。
 public final class SessionRegistry {
     private let queue = DispatchQueue(label: "macscreen.registry")
+    /// T86：会话列表用锁保护快照，广播视频/事件帧时不再每帧 queue.sync；
+    /// 观看者/鉴权统计通知仍经受控的串行 queue 去重与排序。
+    private let snapshotLock = NSLock()
     private var sessions: [Session] = []
     /// 视频背压上限：会话发送积压超过该值则丢帧。
     public var videoBacklogLimit = 3
@@ -36,19 +39,29 @@ public final class SessionRegistry {
 
     public init() {}
 
+    private func currentSessions() -> [Session] {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return sessions
+    }
+
     public func add(_ session: Session) {
+        snapshotLock.lock()
+        sessions.append(session)
+        snapshotLock.unlock()
         queue.async { [weak self] in
             guard let self = self else { return }
-            self.sessions.append(session)
             self.notifyViewersLocked()
             self.notifyAuthenticatedLocked()
         }
     }
 
     public func remove(_ session: Session) {
+        snapshotLock.lock()
+        sessions.removeAll { $0 === session }
+        snapshotLock.unlock()
         queue.async { [weak self] in
             guard let self = self else { return }
-            self.sessions.removeAll { $0 === session }
             self.notifyViewersLocked()
             self.notifyAuthenticatedLocked()
         }
@@ -59,14 +72,20 @@ public final class SessionRegistry {
         queue.async { [weak self] in self?.notifyAuthenticatedLocked() }
     }
 
+    /// T87：测试断言批量订阅只请求一次统计通知（调用次数，非去重后的回调次数）。
+    private(set) var viewersDidChangeRequests = 0
+
     /// 订阅状态可能变化（手机发 subscribe / 退后台 / 上报视口）时由 Session 调用。
     func viewersDidChange() {
+        snapshotLock.lock()
+        viewersDidChangeRequests += 1
+        snapshotLock.unlock()
         queue.async { [weak self] in self?.notifyViewersLocked() }
     }
 
     /// 仅在注册表队列上调用。已鉴权会话数变化时异步回调（去重）。
     private func notifyAuthenticatedLocked() {
-        let count = sessions.filter { $0.isAuthenticated }.count
+        let count = currentSessions().filter { $0.isAuthenticated }.count
         guard count != lastAuthenticatedCount else { return }
         lastAuthenticatedCount = count
         notifyQueue.async { [weak self] in self?.onAuthenticatedCountChanged?(count) }
@@ -74,12 +93,12 @@ public final class SessionRegistry {
 
     /// 当前已鉴权会话数（防休眠状态同步用）。
     public func authenticatedCount() -> Int {
-        queue.sync { sessions.filter { $0.isAuthenticated }.count }
+        currentSessions().filter { $0.isAuthenticated }.count
     }
 
     /// 仅在注册表队列上调用（避免重入死锁）。
     private func notifyViewersLocked() {
-        let subs = sessions.filter { !$0.isClosed && $0.wantsVideo }
+        let subs = currentSessions().filter { !$0.isClosed && $0.wantsVideo }
         let stats = ViewerStats(
             subscribers: subs.count,
             anyActive: subs.contains { $0.isViewerActive },
@@ -90,14 +109,17 @@ public final class SessionRegistry {
     }
 
     public func count() -> Int {
-        queue.sync { sessions.filter { !$0.isClosed }.count }
+        currentSessions().filter { !$0.isClosed }.count
     }
 
     /// 广播视频帧（订阅了视频且无积压的会话）。h264=true 发 0x03 帧，否则 JPEG 0x02。
+    /// T86：只在这里编码一次协议帧，所有订阅会话共享同一份字节。
     public func broadcastVideo(_ data: Data, h264: Bool) {
-        let snapshot = queue.sync { sessions }
+        let snapshot = currentSessions()
+        guard !snapshot.isEmpty else { return }
+        let encoded = (h264 ? ProtocolFrame.h264(data) : ProtocolFrame.jpeg(data)).encoded()
         for session in snapshot {
-            session.deliverVideoFrame(data, h264: h264)
+            session.deliverVideoFrame(encoded)
         }
     }
 
@@ -114,7 +136,7 @@ public final class SessionRegistry {
         t.schedule(deadline: .now() + interval, repeating: interval)
         t.setEventHandler { [weak self] in
             guard let self = self else { return }
-            for session in self.sessions where session.wantsVideo && !session.isClosed {
+            for session in self.currentSessions() where session.wantsVideo && !session.isClosed {
                 session.deliverHeartbeat()
             }
         }
@@ -124,8 +146,7 @@ public final class SessionRegistry {
 
     /// 广播 JSON 事件（如 capture-state）。
     public func broadcastEvent(_ event: ServerEvent) {
-        let snapshot = queue.sync { sessions }
-        for session in snapshot {
+        for session in currentSessions() {
             session.send(event)
         }
     }

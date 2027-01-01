@@ -44,6 +44,8 @@ public struct Request {
     public var maxWidth: Int? { int("maxWidth") }
     public var enabled: Bool? { bool("enabled") }
     public var video: Bool? { bool("video") }
+    /// 高频连续输入（mouse/scroll）：no-ack=true 成功注入不回 ok（失败仍回 error）。
+    public var noAck: Bool? { bool("no-ack") }
     /// 观看者是否前台活跃（false = 退后台保订阅降帧）。
     public var active: Bool? { bool("active") }
     /// 手机视口宽度提示（px），Mac 按 min(设置 maxWidth, 视口) 缩放。

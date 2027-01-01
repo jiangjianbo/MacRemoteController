@@ -30,6 +30,15 @@ final class MessagesTests: XCTestCase {
         XCTAssertNil(Request.parse(Data(#"{"no-op":1}"#.utf8)))
     }
 
+    func testRequestParsesNoAckOptionalField() throws {
+        let legacy = try XCTUnwrap(Request.parse(Data(#"{"op":"mouse","action":"click","x":0.5,"y":0.5}"#.utf8)))
+        XCTAssertNil(legacy.noAck, "缺省 no-ack 应为 nil（保持老 ok 回执）")
+        let yes = try XCTUnwrap(Request.parse(Data(#"{"op":"scroll","dx":1,"dy":2,"no-ack":true}"#.utf8)))
+        XCTAssertEqual(yes.noAck, true)
+        let no = try XCTUnwrap(Request.parse(Data(#"{"op":"mouse","action":"drag","x":0,"y":0,"no-ack":false}"#.utf8)))
+        XCTAssertEqual(no.noAck, false)
+    }
+
     func testServerEventEncodingCarriesID() throws {
         let event = ServerEvent.error(code: "auth", message: "token 错误", id: 42)
         let data = try XCTUnwrap(event.encoded())

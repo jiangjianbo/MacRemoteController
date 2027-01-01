@@ -22,6 +22,9 @@ public protocol Connection: AnyObject {
 public final class NWConnectionAdapter: Connection {
     private let nw: NWConnection
     private let queue: DispatchQueue
+    /// T86：send() 在 Session 队列调用、completion 在 connection 队列回调、sendBacklog
+    /// 由 Session 队列读取——用锁保护积压计数与关闭标记。
+    private let stateLock = NSLock()
     private var backlog = 0
     private var didClose = false
 
@@ -35,7 +38,11 @@ public final class NWConnectionAdapter: Connection {
         self.queue = queue ?? DispatchQueue(label: "macscreen.conn")
     }
 
-    public var sendBacklog: Int { backlog }
+    public var sendBacklog: Int {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return backlog
+    }
 
     public func start() {
         nw.stateUpdateHandler = { [weak self] state in
@@ -59,11 +66,18 @@ public final class NWConnectionAdapter: Connection {
     }
 
     public func send(_ data: Data) {
-        guard !didClose else { return }
+        stateLock.lock()
+        guard !didClose else {
+            stateLock.unlock()
+            return
+        }
         backlog += 1
+        stateLock.unlock()
         nw.send(content: data, completion: .contentProcessed { [weak self] _ in
             guard let self = self else { return }
+            self.stateLock.lock()
             self.backlog = max(0, self.backlog - 1)
+            self.stateLock.unlock()
         })
     }
 
@@ -73,8 +87,13 @@ public final class NWConnectionAdapter: Connection {
     }
 
     private func finish(_ reason: String?) {
-        guard !didClose else { return }
+        stateLock.lock()
+        guard !didClose else {
+            stateLock.unlock()
+            return
+        }
         didClose = true
+        stateLock.unlock()
         onClose?(reason)
     }
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.macscreen.client"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.22-t84"   // T78-T84：防休眠/固定端口 6607/更新链路可观测性与本地更新触发/语音闪退修复（清单直接绑定 AppCompat 透明主题）；设置→应用 可核对
+        versionCode = 26
+        versionName = "1.23-t87"   // T86-T87：视频/协议热路径优化（偏移解码/零分配 H264Au/非阻塞解码器/单次编码广播/动态捕获）与输入批处理合并、no-ack 回执优化、日志 I/O 复用；设置→应用 可核对
     }
 
     compileOptions {

@@ -74,8 +74,9 @@ object AppLog {
                 tag, msg)
         } catch (_: Throwable) {}
         val clipped = if (msg.length > MAX_LINE_CHARS) msg.take(MAX_LINE_CHARS) + "…(截断)" else msg
-        val line = "${stamp.format(Date())} $level/$tag: $clipped"
         synchronized(lock) {
+            // T87：SimpleDateFormat 非线程安全，复用实例的格式化统一放在锁内
+            val line = "${stamp.format(Date())} $level/$tag: $clipped"
             lines.addLast(line)
             while (lines.size > MAX_LINES) lines.removeFirst()
             // write-through 落盘：崩溃/被杀后下次启动可补报（T71）

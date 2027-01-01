@@ -38,6 +38,11 @@ final class FakeConnection: Connection {
         var decoder = FrameDecoder()
         return decoder.feed(sent).filter { $0.kind == .jpeg }.count
     }
+
+    func sentFrames() -> [ProtocolFrame] {
+        var decoder = FrameDecoder()
+        return decoder.feed(sent)
+    }
 }
 
 /// 会话级测试：鉴权状态机、订阅、视频分发、错误路径。
@@ -307,6 +312,69 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(conn.sentJpegFrames(), 0)
         capture.stop()
         conn.close()
+    }
+
+    /// T87：subscribe 一次带多个字段（video/active/viewportW）只触发一次观看者统计通知；
+    /// 重复相同报文不触发；退订复位 active/viewport 并只触发一次。
+    func testSubscribeAppliesMultipleFieldsWithSingleNotification() {
+        let fresh = SessionRegistry()
+        let (session, conn) = makeSession(on: fresh)
+        helloAndSubscribe(conn, extra: ["active": false, "viewportW": 720])
+        runOnSessionQueue(session) {}
+        XCTAssertEqual(fresh.viewersDidChangeRequests, 1, "一次 subscribe 应只通知一次")
+        XCTAssertTrue(session.wantsVideo)
+        XCTAssertFalse(session.isViewerActive)
+        XCTAssertEqual(session.viewportWidth, 720)
+
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
+                                                 "active": false, "viewportW": 720])!.encoded())
+        runOnSessionQueue(session) {}
+        XCTAssertEqual(fresh.viewersDidChangeRequests, 1, "参数未变不应再通知")
+
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true,
+                                                 "active": true, "viewportW": 1080])!.encoded())
+        runOnSessionQueue(session) {}
+        XCTAssertEqual(fresh.viewersDidChangeRequests, 2, "一次修改两个字段也只通知一次")
+        XCTAssertTrue(session.isViewerActive)
+        XCTAssertEqual(session.viewportWidth, 1080)
+
+        conn.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": false])!.encoded())
+        runOnSessionQueue(session) {}
+        XCTAssertEqual(fresh.viewersDidChangeRequests, 3, "退订只通知一次")
+        XCTAssertFalse(session.wantsVideo)
+        XCTAssertTrue(session.isViewerActive, "退订复位 active")
+        XCTAssertNil(session.viewportWidth, "退订复位 viewport")
+        fresh.onViewersChanged = nil
+    }
+
+    /// T87：广播视频帧只编码一次，多个订阅会话收到完全相同的字节；未订阅会话不落帧。
+    func testBroadcastVideoDeliversIdenticalEncodedFrameToAllSubscribers() {
+        let fresh = SessionRegistry()
+        let (s1, c1) = makeSession(on: fresh)
+        let (s2, c2) = makeSession(on: fresh)
+        let (s3, c3) = makeSession(on: fresh)
+        for c in [c1, c2, c3] { sendHello(c, ["op": "hello", "token": "goodtoken"]) }
+        c1.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true])!.encoded())
+        c2.simulateInbound(ProtocolFrame.json(["op": "subscribe", "video": true])!.encoded())
+        runOnSessionQueue(s1) {}
+        runOnSessionQueue(s2) {}
+        runOnSessionQueue(s3) {}
+        c1.clearSent(); c2.clearSent(); c3.clearSent()
+
+        let payload = Data([0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21])
+        fresh.broadcastVideo(payload, h264: true)
+        runOnSessionQueue(s1) {}
+        runOnSessionQueue(s2) {}
+        runOnSessionQueue(s3) {}
+
+        let f1 = c1.sentFrames()
+        let f2 = c2.sentFrames()
+        XCTAssertEqual(f1.count, 1)
+        XCTAssertEqual(f1[0].kind, .h264)
+        XCTAssertEqual(f1[0].payload, payload)
+        XCTAssertEqual(c1.sent, c2.sent, "所有订阅会话共享同一编码结果")
+        XCTAssertEqual(f2.count, 1)
+        XCTAssertEqual(c3.sentFrames().count, 0, "未订阅会话不应收到视频帧")
     }
 
     func testRegistryRemovesClosedSessions() throws {

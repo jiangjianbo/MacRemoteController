@@ -238,6 +238,64 @@ class MacConnectionTest {
             assertFailsWith<MacConnectException> { connection.send(Requests.ping()) }.code)
     }
 
+    /** T87：sendBatch 一次写出多条请求，顺序/内容与逐条 send 等价（共享写锁）。 */
+    @Test
+    fun sendBatchWritesRequestsInOrder() {
+        val transport = PipeTransport()
+        val received = mutableListOf<ProtocolFrame>()
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        val server = Thread {
+            val decoder = FrameDecoder()
+            val buf = ByteArray(16384)
+            var helloReplied = false
+            val deadline = System.currentTimeMillis() + 5000
+            try {
+                while (!stop.get() && System.currentTimeMillis() < deadline) {
+                    if (transport.clientToServerIn.available() > 0) {
+                        val n = transport.clientToServerIn.read(buf)
+                        if (n > 0) {
+                            for (f in decoder.feed(buf, 0, n)) {
+                                synchronized(received) { received.add(f) }
+                                if (!helloReplied) {
+                                    helloReplied = true
+                                    val ackJson = JSONObject(
+                                        """{"op":"hello-ack","ok":true,"protocol":1,"serverName":"Mac","mock":false}""")
+                                    transport.serverWrite(ProtocolFrame.json(
+                                        HelloCipher.seal(ackJson, testPairKey)!!.toString().toByteArray()))
+                                }
+                            }
+                        }
+                    } else {
+                        Thread.sleep(5)
+                    }
+                }
+            } catch (_: java.io.IOException) {}
+        }.also { it.start() }
+
+        val connection = MacConnection(transport)
+        connection.connect("pipe", 1, "good", "手机", Listener(), timeoutMs = 3000,
+                           pairKey = testPairKey)
+        val batch = listOf(
+            Requests.ping(),
+            Requests.mouse("drag", 0.25, 0.75, noAck = true),
+            Requests.scroll(4.0, -2.0, noAck = true),
+        )
+        connection.sendBatch(batch)
+        val deadline = System.currentTimeMillis() + 2000
+        while (synchronized(received) { received.size } < 4 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        val frames = synchronized(received) { received.toList() }
+        assertEquals(4, frames.size, "应收到 hello + 3 条批量请求")
+        assertEquals(batch[0].toList(), frames[1].payload.toList())
+        assertEquals(batch[1].toList(), frames[2].payload.toList())
+        assertEquals(batch[2].toList(), frames[3].payload.toList())
+        assertTrue(String(frames[2].payload).contains("\"no-ack\":true"))
+        connection.close()
+        stop.set(true)
+        server.join(3000)
+    }
+
     /** T62：本端 close() 后读线程以「对端关闭」原因回调，且只回调一次。 */
     @Test
     fun closeReportsStructuredReason() {

@@ -289,3 +289,5 @@
 ## 阶段十：远程可靠性、固定端口与更新体验——已完成，条目移入 task-history.md
 
 ## 阶段十一：更新链路与语音闪退修复——已完成，条目移入 task-history.md
+
+## 阶段十二：热路径性能优化（Batch 1 + Batch 2）——已完成，条目移入 task-history.md
